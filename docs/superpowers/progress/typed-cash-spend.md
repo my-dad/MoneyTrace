@@ -8,3 +8,4 @@ Branch: `typed-cash-spend`. Plan: `docs/superpowers/plans/2026-12-01-typed-cash-
 - [x] Task 2: typed cash spends post themselves; CR-011 in the PRD (d0b337b)
 - [x] Task 3: AI "not money" parks as notMoney; markAsMoney re-reads it (ec591e4)
 - [x] Task 4: undoTypedSpend reverses a typed cash spend and its pocket draw (0154f51)
+- [x] Task 5: web — Recent lists only money that moved or waits; chat Undo and "It was money — record it" (8add7dd)
