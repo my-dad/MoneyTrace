@@ -1,3 +1,4 @@
+import { formatBdt } from "@moneytrace/contracts";
 import { Button } from "@moneytrace/ui-kit";
 import type { Commands } from "../../shared/commands";
 import type { AccountRow } from "../../shared/read-model-gateway";
@@ -16,13 +17,9 @@ type EvidenceItem = Extract<ChatItem, { kind: "evidence" }>;
 const wasSplit = (event: EvidenceItem["event"]): boolean =>
   event.matchKind === "none" && event.matchedTransactionId?.endsWith(":repl") === true;
 
-/** A spend the user typed and the AI read, posted by itself: the user can take it back (CR-011). */
-const canUndo = (event: EvidenceItem["event"]): boolean =>
-  event.status === "posted" &&
-  event.sourceType === "chat" &&
-  event.extraction?.source === "ai" &&
-  event.undoneAtMs === null &&
-  event.matchKind !== "transferCounterpart";
+/** Names the spend for a screen reader, so each Undo in the chat is told apart (CR-011). */
+const undoLabel = (event: EvidenceItem["event"]): string =>
+  CHAT_COPY.undoLabel(formatBdt(event.candidate?.amountMinor ?? 0), event.candidate?.counterparty ?? event.retainedText);
 
 /** The AI read it as no money; the user can say it was, and it is read again (CR-011). */
 const canRecordIt = (event: EvidenceItem["event"]): boolean => event.status === "pending" && event.pendingReason === "notMoney";
@@ -101,7 +98,7 @@ export function EvidenceBubble({
     "confirmCandidate" | "retrySourceEvent" | "cancelSourceEvent" | "answerQuestion" | "splitTransfer" | "markAsMoney" | "undoTypedSpend"
   >;
 }) {
-  const { event } = item;
+  const { event, canUndo } = item;
   const { busy, failed, run } = useAction();
   const change = useAction();
   const unknown = event.status === "pending" && event.pendingReason === "providerOutcomeUnknown";
@@ -139,27 +136,28 @@ export function EvidenceBubble({
         {item.outcome === "recorded" && (event.matchKind === "transferCounterpart" || wasSplit(event)) && (
           <SplitTransferPanel event={event} accounts={accounts} splitTransfer={commands.splitTransfer} />
         )}
-        {(canUndo(event) || canRecordIt(event)) && (
+        {(canUndo || canRecordIt(event)) && (
           <>
             <div className={styles.actions}>
               <Button
                 variant="text"
                 disabled={change.busy}
+                {...(canUndo ? { "aria-label": undoLabel(event) } : {})}
                 onClick={() => {
                   void change.run(() =>
-                    canUndo(event)
+                    canUndo
                       ? commands.undoTypedSpend({ sourceEventId: event.id })
                       : commands.markAsMoney({ sourceEventId: event.id }),
                   );
                 }}
               >
-                {canUndo(event) ? CHAT_COPY.undo : CHAT_COPY.recordIt}
+                {canUndo ? CHAT_COPY.undo : CHAT_COPY.recordIt}
               </Button>
             </div>
             {/* A refused "record it" means the message already moved on (a repeat tap): nothing to report. */}
             {change.failed && !(change.refused && canRecordIt(event)) && (
               <p role="alert" className={styles.error}>
-                {change.unavailable ? COPY.demoUnavailable : CHAT_COPY.retryFailed}
+                {change.unavailable ? COPY.demoUnavailable : change.refused ? CHAT_COPY.undoRefused : CHAT_COPY.retryFailed}
               </p>
             )}
           </>

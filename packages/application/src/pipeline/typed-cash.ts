@@ -12,7 +12,7 @@ const TWIN_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /**
  * A spend the user typed in chat that DeepSeek read without asking, naming cash or no account
- * (CR-011). Our code, not DeepSeek, then puts it in cash at the time it was sent.
+ * and no bank detail (CR-011). Our code, not DeepSeek, then puts it in cash at the time it was sent.
  */
 export function isTypedCashSpend(event: SourceEventRecord): boolean {
   const { candidate } = event;
@@ -24,7 +24,13 @@ export function isTypedCashSpend(event: SourceEventRecord): boolean {
     candidate !== null &&
     SPEND_KINDS.has(candidate.kind) &&
     candidate.currency === "BDT" &&
-    (candidate.provider === undefined || candidate.provider === "cash")
+    (candidate.provider === undefined || candidate.provider === "cash") &&
+    // Digits, a reference or a balance come from a bank's message, even an unknown bank's pasted
+    // in chat with no name DeepSeek recognised: that waits like any SMS read by DeepSeek.
+    candidate.instrumentMask === undefined &&
+    candidate.destinationMask === undefined &&
+    candidate.reference === undefined &&
+    candidate.balanceAfterMinor === undefined
   );
 }
 

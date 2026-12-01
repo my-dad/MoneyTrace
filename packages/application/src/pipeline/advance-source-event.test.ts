@@ -1,6 +1,7 @@
 import { DEFAULT_CONFIDENCE_CONFIG, SECTOR_IDS } from "@moneytrace/contracts";
 import {
   MERCHANT_SECTOR_IDS,
+  UNREADABLE_SOURCE,
   Money,
   asAccountId,
   asIdempotencyKey,
@@ -1333,20 +1334,30 @@ describe("typed cash spends (CR-011)", () => {
     expect(await balance("cash-main")).toBe(0);
   });
 
-  it("a pasted SMS read by AI as a cash spend still waits", async () => {
-    typed({ provider: "cash" });
-    const id = asSourceEventId("sms-typed-cash");
-    await w.sourceEvents.create(alice, {
-      sourceEventId: id,
-      sourceType: "sms",
-      sourceHash: "hash-sms-typed-cash",
-      idempotencyKey: "key-sms-typed-cash",
-      receivedAtMs: NOW,
-      retainedText: "Tk 500 paid in cash at shop",
-    });
-    const event = await settle(alice, id);
-    expect(event).toMatchObject({ status: "pending", pendingReason: "awaitingClarification" });
+  it("an unknown bank's SMS pasted in chat, read by DeepSeek with its digits and balance but no bank name, still waits", async () => {
+    const sms = "Dear Customer, A/C XX4321 debited BDT 500.00 at SHOP on 01-Apr-26. Avl Bal BDT 12,000.00";
+    typed({ instrumentMask: "4321", balanceAfterMinor: 1_200_000 });
+    const { event } = await run(sms);
+    expect(event).toMatchObject({ sourceType: "chat", extraction: { source: "ai" }, status: "pending", pendingReason: "awaitingClarification" });
     expect(await balance("cash-main")).toBe(0);
+    expect(await balance("nominal:expense:uncategorized:BDT")).toBe(0);
+  });
+
+  it("a reading with any bank detail (last digits, a destination, a reference, a balance) waits", async () => {
+    for (const detail of [{ instrumentMask: "4321" }, { destinationMask: "9876" }, { reference: "TRX123" }, { balanceAfterMinor: 1_200_000 }]) {
+      typed(detail);
+      const { event } = await run(`spent 500 ${JSON.stringify(detail)}`);
+      expect(event, JSON.stringify(detail)).toMatchObject({ status: "pending", pendingReason: "awaitingClarification" });
+    }
+    expect(await balance("cash-main")).toBe(0);
+  });
+
+  it("a source name DeepSeek gave that we can't read (\"বিকাশ\") is not cash: it waits and makes no account", async () => {
+    typed({ provider: UNREADABLE_SOURCE });
+    const { event } = await run("বিকাশে 500 দিলাম");
+    expect(event).toMatchObject({ status: "pending", pendingReason: "awaitingClarification", resolvedAccountId: null });
+    expect(await balance("cash-main")).toBe(0);
+    expect(await accounts.getMany(alice, [asAccountId(`src-${UNREADABLE_SOURCE}-main`)])).toEqual([]);
   });
 });
 

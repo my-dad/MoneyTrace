@@ -119,7 +119,7 @@ test("a typed cash spend posts itself and can be undone; a non-money message is 
   await expect(recent.getByRole("listitem")).toContainText("৳500");
 
   await page.getByRole("button", { name: /Open chat/ }).click();
-  await chat.getByRole("button", { name: "Undo", exact: true }).click();
+  await chat.getByRole("button", { name: /^Undo ৳500\b/ }).click();
   await expect(chat.getByText("Undone · nothing counted")).toBeVisible({ timeout: 45_000 });
   await page.keyboard.press("Escape");
   await expect(recent.getByRole("listitem")).toHaveCount(0);

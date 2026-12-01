@@ -379,18 +379,26 @@ export function decideTransferSplit(
   return { ...event, matchKind: "none", resolvedDestinationAccountId: null, version: event.version + 1 };
 }
 
+/** Only a plain spend is undone: its spend and pocket draw are all it posted (CR-011). */
+const UNDOABLE_KINDS: ReadonlySet<string> = new Set(["purchase", "unclassifiedDebit"]);
+
 /**
- * Whether "Undo" applies: a spend the user typed in chat and DeepSeek read, now posted, whether
- * it posted by itself or after the user's tap (CR-011). Bank SMS, cash income added by hand and
- * a half of a paired transfer are refused.
+ * Whether "Undo" applies: a plain spend with no fee that the user typed in chat and DeepSeek read,
+ * now posted, whether it posted by itself or after the user's tap (CR-011). Bank SMS, cash income
+ * added by hand, a withdrawal or other move, a note with a fee and a half of a paired transfer are
+ * refused.
  */
 export function isUndoableTypedSpend(event: SourceEventRecord): boolean {
+  const { candidate } = event;
   return (
     event.status === "posted" &&
     event.sourceType === "chat" &&
     !isManualEntry(event) &&
     event.extraction?.source === "ai" &&
-    event.matchKind !== "transferCounterpart"
+    event.matchKind !== "transferCounterpart" &&
+    candidate !== null &&
+    UNDOABLE_KINDS.has(candidate.kind) &&
+    candidate.feeMinor === undefined
   );
 }
 

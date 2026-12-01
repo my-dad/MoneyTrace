@@ -1029,10 +1029,12 @@ describe("typed spends and messages that moved no money (CR-011)", () => {
       ...extra,
     });
   const RECORD_IT = "It was money — record it";
+  /** Each Undo is named for its spend; the visible text stays "Undo". */
+  const UNDO = /^Undo\b/;
 
   it("a posted typed spend offers Undo, which asks the server to undo it", async () => {
     const { commands } = setup({ events: [typedSpend()] });
-    fireEvent.click(button("Undo"));
+    fireEvent.click(button(UNDO));
     await waitFor(() => {
       expect(commands.undoTypedSpend).toHaveBeenCalledWith({ sourceEventId: "event-typed" });
     });
@@ -1044,8 +1046,8 @@ describe("typed spends and messages that moved no money (CR-011)", () => {
     const { commands } = setup({ events: [typedSpend()] });
     const pending = deferred<Awaited<ReturnType<ChatCommands["undoTypedSpend"]>>>();
     commands.undoTypedSpend.mockReturnValueOnce(pending.promise);
-    fireEvent.click(button("Undo"));
-    fireEvent.click(button("Undo"));
+    fireEvent.click(button(UNDO));
+    fireEvent.click(button(UNDO));
     expect(commands.undoTypedSpend).toHaveBeenCalledTimes(1);
   });
 
@@ -1054,7 +1056,7 @@ describe("typed spends and messages that moved no money (CR-011)", () => {
     expect(screen.getByText("Undone")).toBeTruthy();
     expect(screen.getByText(/nothing counted/)).toBeTruthy();
     expect(screen.queryByText("Recorded")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(screen.queryByRole("button", { name: UNDO })).toBeNull();
   });
 
   it("no Undo on an SMS, a confirmed entry, a parser reading, a paired transfer or a message not yet posted", () => {
@@ -1066,13 +1068,52 @@ describe("typed spends and messages that moved no money (CR-011)", () => {
         typedSpend({ id: "waiting", status: "pending", pendingReason: "awaitingClarification" }),
       ],
     });
-    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(screen.queryByRole("button", { name: UNDO })).toBeNull();
+  });
+
+  it("each Undo shows only \"Undo\" but is named for its spend", () => {
+    setup({
+      events: [
+        typedSpend(),
+        typedSpend({ id: "event-tea", retainedText: "500 at the tea stall", candidate: candidate({ amountMinor: 50_000, counterparty: "tea stall" }) }),
+      ],
+    });
+    const buttons = screen.getAllByRole("button", { name: UNDO });
+    expect(buttons.map((b) => b.textContent)).toEqual(["Undo", "Undo"]);
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Undo ৳80 rickshaw 80", "Undo ৳500 tea stall"]);
+  });
+
+  it("no Undo on a note with a fee or a typed withdrawal: Undo would leave part of it counted", () => {
+    setup({
+      events: [
+        typedSpend({ id: "fee", candidate: candidate({ amountMinor: 8_000, feeMinor: 500 }) }),
+        typedSpend({ id: "withdrawal", candidate: candidate({ kind: "withdrawal", amountMinor: 8_000 }) }),
+      ],
+    });
+    expect(screen.queryByRole("button", { name: UNDO })).toBeNull();
+  });
+
+  it("no Undo on a typed spend a later SMS paired into a transfer", () => {
+    setup({
+      events: [
+        typedSpend(),
+        event({ id: "event-credit", status: "posted", receivedAtMs: RECEIVED_AT + 60_000, matchKind: "transferCounterpart", matchedTransactionId: "txn-event-typed:repl", candidate: candidate({ kind: "unclassifiedCredit", amountMinor: 8_000 }) }),
+      ],
+    });
+    expect(screen.queryByRole("button", { name: UNDO })).toBeNull();
+  });
+
+  it("an Undo the server refuses for good says it can't be undone here, not to try again", async () => {
+    const { commands } = setup({ events: [typedSpend()] });
+    commands.undoTypedSpend.mockRejectedValueOnce(Object.assign(new Error("invalidTransition"), { code: "functions/failed-precondition" }));
+    fireEvent.click(button(UNDO));
+    expect((await screen.findByRole("alert")).textContent).toBe("This can't be undone here · nothing changed");
   });
 
   it("a failed Undo says nothing changed", async () => {
     const { commands } = setup({ events: [typedSpend()] });
     commands.undoTypedSpend.mockRejectedValueOnce(new Error("offline"));
-    fireEvent.click(button("Undo"));
+    fireEvent.click(button(UNDO));
     expect((await screen.findByRole("alert")).textContent).toBe(CHAT_COPY_RETRY_FAILED);
   });
 
@@ -1120,7 +1161,7 @@ describe("typed spends and messages that moved no money (CR-011)", () => {
     const { commands } = setup({ events: [typedSpend(), notMoney()] });
     commands.undoTypedSpend.mockRejectedValueOnce(new DemoUnavailableError());
     commands.markAsMoney.mockRejectedValueOnce(new DemoUnavailableError());
-    fireEvent.click(button("Undo"));
+    fireEvent.click(button(UNDO));
     fireEvent.click(button(RECORD_IT));
     await waitFor(() => {
       expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual([COPY.demoUnavailable, COPY.demoUnavailable]);

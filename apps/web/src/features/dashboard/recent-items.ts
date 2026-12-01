@@ -46,14 +46,19 @@ function listed(event: SourceEventRow): boolean {
 
 const preview = (text: string): string => (text.length > 40 ? `${text.slice(0, 40)}…` : text);
 
-export function toRecentItems(events: SourceEventRow[], accounts: AccountRow[], limit: number): RecentItem[] {
-  const names = new Map(accounts.map((account) => [account.id, account.name]));
-  // A paired transfer is one item: the half it absorbed (now `txn-<id>:repl`) is not listed again.
-  const absorbed = new Set(
+/** The messages a paired transfer absorbed: the other half points at their `txn-<id>:repl` (CR-008). */
+export function absorbedIntoTransfer(events: SourceEventRow[]): Set<string> {
+  return new Set(
     events
       .filter((e) => e.matchKind === "transferCounterpart" && e.matchedTransactionId?.endsWith(":repl") === true)
       .map((e) => (e.matchedTransactionId ?? "").replace(/^txn-/, "").replace(/:repl$/, "")),
   );
+}
+
+export function toRecentItems(events: SourceEventRow[], accounts: AccountRow[], limit: number): RecentItem[] {
+  const names = new Map(accounts.map((account) => [account.id, account.name]));
+  // A paired transfer is one item: the half it absorbed (now `txn-<id>:repl`) is not listed again.
+  const absorbed = absorbedIntoTransfer(events);
   // The last messages *sent*: an old SMS pasted today is the newest item, shown with its own date.
   return events
     .filter((e) => listed(e) && !absorbed.has(e.id))

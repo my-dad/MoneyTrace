@@ -1,5 +1,5 @@
 import { isManualEntry } from "../../source-event-guards";
-import { DEFAULT_MATCH_CONFIG, isWalletProvider, matchCandidate, providerSlug, type MatchResult } from "@moneytrace/domain";
+import { DEFAULT_MATCH_CONFIG, UNREADABLE_SOURCE, isWalletProvider, matchCandidate, providerSlug, type MatchResult } from "@moneytrace/domain";
 import { isIncoming } from "../candidate-to-intent";
 import type { SourceEventRecord } from "../../ports/source-event-repository";
 import { CASH_ACCOUNT_ID, ensureSource } from "../sources";
@@ -58,7 +58,8 @@ async function sourceOf(
   ownerId: Parameters<Stage>[1],
   candidate: NonNullable<SourceEventRecord["candidate"]>,
 ): Promise<string | null> {
-  if (candidate.provider === undefined) return null;
+  // An account named in letters we can't read: the user says which one.
+  if (candidate.provider === undefined || candidate.provider === UNREADABLE_SOURCE) return null;
   if (candidate.provider === "cash") return CASH_ACCOUNT_ID;
   const query = {
     provider: candidate.provider,

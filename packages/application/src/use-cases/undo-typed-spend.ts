@@ -57,8 +57,11 @@ export class UndoTypedSpend {
     if ((await reader.getTransaction(ownerId, spendId)) === null) {
       throw new DomainError("invalidTransition", "this message's spend is missing");
     }
-    await this.undoChain(ownerId, asTransactionId(`${spendId}-pocket`), `undo-pocket-${event.id}`);
-    await this.undoChain(ownerId, spendId, `undo-${event.id}`);
+    // Both live versions are found before anything is reversed, so a refusal changes nothing.
+    const spend = await this.liveVersion(ownerId, spendId);
+    const pocket = await this.liveVersion(ownerId, asTransactionId(`${spendId}-pocket`));
+    if (pocket !== null) await this.reverse(ownerId, pocket.id, `undo-pocket-${event.id}${pocket.suffix}`);
+    if (spend !== null) await this.reverse(ownerId, spend.id, `undo-${event.id}${spend.suffix}`);
 
     if ((await sourceEvents.markUndone(ownerId, event.id, clock.nowMs())) === "applied") return { status: "undone" };
     const fresh = await sourceEvents.get(ownerId, event.id);
@@ -67,23 +70,26 @@ export class UndoTypedSpend {
   }
 
   /**
-   * Reverses the live version of `rootId`. A version reversed by this undo means it is done; one
-   * corrected another way leads to its replacement; one removed with no replacement counts nothing.
+   * The version of `rootId` still posted, following its correction chain (`:repl`, `:repl:repl` …),
+   * and the suffix that fixes the undo's key; null when a version was removed with no replacement
+   * (by this undo or by the user), so it counts nothing. A live version our pipeline made (a pairing
+   * into the user's own transfer) is not this spend any more: "Not a transfer" on the other message
+   * comes first, and the undo is refused.
    */
-  private async undoChain(ownerId: OwnerId, rootId: TransactionId, keyBase: string): Promise<void> {
+  private async liveVersion(ownerId: OwnerId, rootId: TransactionId): Promise<{ id: TransactionId; suffix: string } | null> {
     const { reader } = this.deps;
     let suffix = "";
     for (;;) {
       const id = asTransactionId(`${rootId}${suffix}`);
       const tx = await reader.getTransaction(ownerId, id);
-      if (tx === null) return;
+      if (tx === null) return null;
       if (tx.state === "posted") {
-        await this.reverse(ownerId, id, `${keyBase}${suffix}`);
-        return;
+        if (suffix !== "" && tx.actor === "pipeline") {
+          throw new DomainError("invalidTransition", "this spend was paired into a transfer");
+        }
+        return { id, suffix };
       }
-      if (tx.state !== "reversed") return;
-      const reversal = await reader.getTransaction(ownerId, asTransactionId(`${id}:rev`));
-      if (reversal?.rationale === UNDO_RATIONALE) return;
+      if (tx.state !== "reversed") return null;
       suffix += ":repl";
     }
   }

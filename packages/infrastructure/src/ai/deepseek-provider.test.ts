@@ -1,4 +1,5 @@
 import { describeAiProviderContract, liveSignal } from "@moneytrace/application/testing";
+import { UNREADABLE_SOURCE } from "@moneytrace/domain";
 import { describe, expect, it } from "vitest";
 import { DeepSeekProvider } from "./deepseek-provider";
 import { FakeAIProvider } from "./fake-ai-provider";
@@ -202,6 +203,12 @@ describe("DeepSeekProvider: sources and questions (CR-008)", () => {
     const value = (outcome as { value: { candidate: Record<string, unknown> } }).value;
     expect(value.candidate).not.toHaveProperty("sourceName");
     expect(value.candidate).not.toHaveProperty("sourceMask");
+  });
+
+  it("a source name with nothing we can read still names an account, never cash", async () => {
+    const content = JSON.stringify({ kind: "transaction", confidenceBp: 9000, candidate: { kind: "purchase", amountMinor: 50_000, currency: "BDT", occurredAtIso: null, sourceName: "বিকাশ" } });
+    const outcome = await interpret(provider(fakeFetch(() => reply(content)).fetchImpl));
+    expect(outcome).toMatchObject({ kind: "success", value: { kind: "transaction", candidate: { provider: UNREADABLE_SOURCE } } });
   });
 
   it("passes a question through with its quick answers and partial reading", async () => {
