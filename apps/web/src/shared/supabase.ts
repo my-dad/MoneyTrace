@@ -12,6 +12,17 @@ export function supabase(): SupabaseClient {
   return client;
 }
 
+/**
+ * The database is in Mumbai. Left alone, the hosted function runs in the region nearest the caller
+ * (Singapore for Bangladesh), and each of a message's ~80 sequential queries crosses countries.
+ */
+const DATABASE_REGION = "ap-south-1";
+
+export function apiUrlFor(baseUrl: string): string {
+  const url = `${baseUrl}/functions/v1/api`;
+  return new URL(baseUrl).hostname.endsWith(".supabase.co") ? `${url}?forceFunctionRegion=${DATABASE_REGION}` : url;
+}
+
 export function apiUrl(): string {
-  return `${resolveSupabaseConfig(readSupabaseEnv()).url}/functions/v1/api`;
+  return apiUrlFor(resolveSupabaseConfig(readSupabaseEnv()).url);
 }

@@ -6,11 +6,11 @@ import {
   FIXTURE_SOURCE_ENTRIES,
   FIXTURE_SOURCE_EVENTS,
 } from "./fixtures/household";
-import { applyQuery, createDocsReadModelGateway, type DocsQuery, type DocsSource } from "./supabase-read-model-gateway";
+import { applyQuery, changedCollection, createDocsReadModelGateway, PROFILE_CHANGE, type DocsQuery, type DocsSource } from "./supabase-read-model-gateway";
 
 /** A source that ignores every filter, so the gateway's own filtering is what's tested. */
 function memorySource(collections: Record<string, unknown[]>, uid: string | null = "alice", profile: unknown = null) {
-  const listeners = new Set<() => void>();
+  const listeners = new Set<(collection: string | undefined) => void>();
   const asked: DocsQuery[] = [];
   const source: DocsSource = {
     uid: () => uid,
@@ -24,7 +24,7 @@ function memorySource(collections: Record<string, unknown[]>, uid: string | null
       return () => listeners.delete(cb);
     },
   };
-  return { source, asked, change: () => { listeners.forEach((cb) => { cb(); }); }, listeners };
+  return { source, asked, change: (collection?: string) => { listeners.forEach((cb) => { cb(collection); }); }, listeners };
 }
 
 beforeEach(() => {
@@ -37,6 +37,49 @@ afterEach(() => {
 const flush = () => vi.advanceTimersByTimeAsync(0);
 
 describe("Supabase read models", () => {
+  it("refetches a list only when its own collection changes (or the change can't be told apart)", async () => {
+    const m = memorySource({ accounts: [...FIXTURE_ACCOUNTS], sourceEvents: [...FIXTURE_SOURCE_EVENTS] });
+    const gateway = createDocsReadModelGateway(m.source);
+    gateway.watchAccounts(() => undefined);
+    gateway.watchSourceEvents(10, () => undefined);
+    await flush();
+    const reads = () => m.asked.map((q) => q.collection).sort();
+    expect(reads()).toEqual(["accounts", "sourceEvents"]);
+    m.asked.length = 0;
+    m.change("providerCalls");
+    m.change("aiUsage");
+    await vi.advanceTimersByTimeAsync(300);
+    expect(reads()).toEqual([]);
+    m.change("sourceEvents");
+    await vi.advanceTimersByTimeAsync(300);
+    expect(reads()).toEqual(["sourceEvents"]);
+    m.asked.length = 0;
+    m.change();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(reads()).toEqual(["accounts", "sourceEvents"]);
+  });
+
+  it("the profile reloads on its own document only", async () => {
+    let loads = 0;
+    const m = memorySource({});
+    const source: DocsSource = { ...m.source, getProfile: () => { loads++; return Promise.resolve(null); } };
+    createDocsReadModelGateway(source).watchProfile(() => undefined);
+    await flush();
+    m.change("sourceEvents");
+    await vi.advanceTimersByTimeAsync(300);
+    expect(loads).toBe(1);
+    m.change(PROFILE_CHANGE);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(loads).toBe(2);
+  });
+
+  it("tells which collection a changed row belongs to from its path", () => {
+    expect(changedCollection("alice", "users/alice/sourceEvents/s1")).toBe("sourceEvents");
+    expect(changedCollection("alice", "users/alice")).toBe(PROFILE_CHANGE);
+    expect(changedCollection("alice", undefined)).toBeUndefined();
+    expect(changedCollection("alice", "users/bob/sourceEvents/s1")).toBeUndefined();
+  });
+
   it("delivers parsed rows, then fresh rows after a change settles", async () => {
     const data = { accounts: [...FIXTURE_ACCOUNTS] };
     const m = memorySource(data);
