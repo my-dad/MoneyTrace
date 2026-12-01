@@ -40,7 +40,7 @@ deletion) is built. Live on Supabase and Cloudflare Pages since 2026-11-25 (piec
 `spending-tips` (see
 [`docs/superpowers/progress/spending-tips.md`](docs/superpowers/progress/spending-tips.md)); it
 needs `pnpm deploy:supabase` (with migration `20261127000000`) after merge.
-Typed cash spends (PRD CR-011: a typed note read as a spend with no named account posts to cash at once, with Undo; non-money messages leave Recent) are built on branch `typed-cash-spend`; it needs `pnpm deploy:supabase` after merge because it changes `/api`.
+Typed cash spends (PRD CR-011: a typed note read as a spend with no named account posts to cash at once, with Undo; non-money messages leave Recent) are live since 2026-12-01 (PR #27; see [`docs/superpowers/progress/typed-cash-spend.md`](docs/superpowers/progress/typed-cash-spend.md)).
 
 ## What it is
 
