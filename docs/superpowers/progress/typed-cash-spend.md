@@ -9,4 +9,4 @@ Branch: `typed-cash-spend`. Plan: `docs/superpowers/plans/2026-12-01-typed-cash-
 - [x] Task 3: AI "not money" parks as notMoney; markAsMoney re-reads it (ec591e4)
 - [x] Task 4: undoTypedSpend reverses a typed cash spend and its pocket draw (0154f51)
 - [x] Task 5: web — Recent lists only money that moved or waits; chat Undo and "It was money — record it" (8add7dd)
-- [x] Task 6: e2e typed cash spend + non-money, fake AI greeting, AGENT.md status (pending sha); `pnpm test:e2e` 4 passed (Docker available)
+- [x] Task 6: e2e typed cash spend + non-money, fake AI greeting, AGENT.md status (a1f0e66); `pnpm test:e2e` 4 passed (Docker available)
