@@ -18,9 +18,27 @@ export type DocsSource = {
   list(uid: string, query: DocsQuery): Promise<unknown[]>;
   /** The `users/{uid}` document, or null when it doesn't exist yet. */
   getProfile(uid: string): Promise<unknown>;
-  /** Calls back whenever any of the user's documents changes; returns the unsubscribe. */
-  onChange(uid: string, callback: () => void): () => void;
+  /**
+   * Calls back whenever any of the user's documents changes, with the collection it belongs to
+   * (`PROFILE_CHANGE` for `users/{uid}` itself, undefined when it can't be told); returns the unsubscribe.
+   */
+  onChange(uid: string, callback: (collection: string | undefined) => void): () => void;
 };
+
+/** The collection name `onChange` reports for the user's own `users/{uid}` document. */
+export const PROFILE_CHANGE = "";
+
+/** Which of the owner's collections a changed row's path is in; undefined when it isn't one of theirs. */
+export function changedCollection(owner: string, path: string | undefined): string | undefined {
+  if (path === undefined) return undefined;
+  const prefix = `users/${owner}`;
+  if (path === prefix) return PROFILE_CHANGE;
+  if (!path.startsWith(`${prefix}/`)) return undefined;
+  return path.slice(prefix.length + 1).split("/")[0];
+}
+
+/** A change this watcher must react to: its own collection, or one that can't be told apart. */
+const concerns = (collection: string, changed: string | undefined): boolean => changed === undefined || changed === collection;
 
 const POLL_MS = 30_000;
 const SETTLE_MS = 250;
@@ -63,7 +81,8 @@ export function createDocsReadModelGateway(source: DocsSource, timers: Pick<type
       }
     };
     void load();
-    const off = source.onChange(uid, () => {
+    const off = source.onChange(uid, (changed) => {
+      if (!concerns(q.collection, changed)) return;
       if (settle !== undefined) timers.clearTimeout(settle);
       settle = timers.setTimeout(() => void load(), SETTLE_MS);
     });
@@ -111,7 +130,8 @@ export function createDocsReadModelGateway(source: DocsSource, timers: Pick<type
         }
       };
       void load();
-      const off = source.onChange(uid, () => {
+      const off = source.onChange(uid, (changed) => {
+        if (!concerns(PROFILE_CHANGE, changed)) return;
         if (settle !== undefined) timers.clearTimeout(settle);
         settle = timers.setTimeout(() => void load(), SETTLE_MS);
       });
@@ -143,7 +163,7 @@ export function createDocsReadModelGateway(source: DocsSource, timers: Pick<type
 
 /** Reads `docs` through row-level security; one Realtime channel per user feeds every watcher. */
 export function createSupabaseDocsSource(client: SupabaseClient, uid: () => string | null): DocsSource {
-  const listeners = new Map<string, Set<() => void>>();
+  const listeners = new Map<string, Set<(collection: string | undefined) => void>>();
   const channels = new Map<string, ReturnType<SupabaseClient["channel"]>>();
   return {
     uid,
@@ -167,14 +187,17 @@ export function createSupabaseDocsSource(client: SupabaseClient, uid: () => stri
     onChange(owner, callback) {
       let set = listeners.get(owner);
       if (set === undefined) {
-        const fresh = new Set<() => void>();
+        const fresh = new Set<(collection: string | undefined) => void>();
         set = fresh;
         listeners.set(owner, fresh);
         const channel = client
           .channel(`docs-${owner}`)
-          .on("postgres_changes", { event: "*", schema: "public", table: "docs", filter: `owner_id=eq.${owner}` }, () => {
+          .on("postgres_changes", { event: "*", schema: "public", table: "docs", filter: `owner_id=eq.${owner}` }, (payload) => {
+            // A message's pipeline writes dozens of rows; only the lists showing that collection reload.
+            const row = (Object.keys(payload.new).length > 0 ? payload.new : payload.old) as { path?: unknown };
+            const changed = changedCollection(owner, typeof row.path === "string" ? row.path : undefined);
             fresh.forEach((cb) => {
-              cb();
+              cb(changed);
             });
           })
           .subscribe();
