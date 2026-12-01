@@ -224,9 +224,16 @@ describe("DeepSeekProvider: sources and questions (CR-008)", () => {
 
 describe("FakeAIProvider", () => {
   it("answers unknown text as unusable", async () => {
-    expect(await new FakeAIProvider().interpretEvidence({ text: "hello", context })).toEqual({
+    expect(await new FakeAIProvider().interpretEvidence({ text: "what is this", context })).toEqual({
       kind: "success",
       value: { kind: "unusable" },
+    });
+  });
+
+  it("answers a greeting as not financial", async () => {
+    expect(await new FakeAIProvider().interpretEvidence({ text: "hello", context })).toEqual({
+      kind: "success",
+      value: { kind: "notFinancial", reason: "greeting" },
     });
   });
 
