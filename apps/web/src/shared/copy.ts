@@ -14,6 +14,7 @@ export const COPY = {
   notFinancial: "Nothing recorded · this message didn't move any money",
   rejected: "Rejected · nothing was saved",
   cancelled: "Cancelled · nothing was saved",
+  undone: "Undone · nothing counted",
   demoUnavailable: "Not available yet — demo · nothing was saved",
   notAvailableYet: "Not available yet",
   demoData: "Demo data — nothing here is real or saved",
@@ -91,6 +92,12 @@ export const CHAT_COPY = {
   notSureYet: "Not sure yet",
   askAgain: "No problem. I'll ask again later.",
   retry: "Retry",
+  undo: "Undo",
+  /** The Undo button's accessible name: which spend it takes back. */
+  undoLabel: (amount: string, what: string) => `Undo ${amount} ${what.length > 40 ? `${what.slice(0, 40)}…` : what}`,
+  /** The server refused for good (paired into a transfer, or moved on): trying again cannot help. */
+  undoRefused: "This can't be undone here · nothing changed",
+  recordIt: "It was money — record it",
   cancel: "Cancel",
   retryFailed: "That didn't work. Nothing changed. Please try again.",
   secondCharge:

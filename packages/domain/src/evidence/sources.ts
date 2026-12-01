@@ -31,6 +31,12 @@ const DISPLAY: Record<string, string> = {
   cash: "Cash",
 };
 
+/**
+ * The provider of a source DeepSeek named in letters we can't make an id from ("বিকাশ"). It still
+ * names an account, so the note is not cash, and the user is asked which account it was (CR-011).
+ */
+export const UNREADABLE_SOURCE = "unreadable-source";
+
 /** A safe provider id from a bank or wallet name, or null when nothing usable is left. */
 export function providerSlug(name: string): string | null {
   const slug = name

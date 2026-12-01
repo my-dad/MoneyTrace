@@ -157,9 +157,19 @@ describe("the SMS pipeline end to end", { timeout: 120_000 }, () => {
     expect((await db.collection(`users/${user.uid}/ledgerEntries`).get()).size).toBe(2);
   });
 
-  it("a cash note goes through the fake AI to a question, and never auto-posts", async () => {
+  it("a typed cash note goes through the fake AI and posts itself to cash (CR-011)", async () => {
     const { user } = await setUp("cash");
     const id = await submit(user, "paid 500 for rickshaw");
+    const snap = await waitForStatus(user.uid, id, "posted");
+    expect(snap.get("resolvedAccountId")).toBe("cash-main");
+    expect(snap.get("candidate.amountMinor")).toBe(50_000);
+    const usage = await db.collection(`users/${user.uid}/aiUsage`).get();
+    expect(usage.size).toBe(1);
+  });
+
+  it("a note naming a wallet goes through the fake AI to a question, and never auto-posts", async () => {
+    const { user } = await setUp("wallet-note");
+    const id = await submit(user, "paid 500 by bkash");
     const snap = await waitForStatus(user.uid, id, "pending");
     expect(snap.get("pendingReason")).toBe("awaitingClarification");
     expect(snap.get("candidate.amountMinor")).toBe(50_000);
@@ -176,7 +186,7 @@ describe("the SMS pipeline end to end", { timeout: 120_000 }, () => {
       warnedAtMs: null,
       updatedAtMs: 1,
     });
-    const note = await submit(user, "paid 500 for rickshaw");
+    const note = await submit(user, "paid 500 by bkash");
     const parked = await waitForStatus(user.uid, note, "pending");
     expect(parked.get("pendingReason")).toBe("aiQuotaExhausted");
     const sms = await submit(user, CARD_PURCHASE_SMS);

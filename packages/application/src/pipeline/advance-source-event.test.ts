@@ -1,6 +1,7 @@
 import { DEFAULT_CONFIDENCE_CONFIG, SECTOR_IDS } from "@moneytrace/contracts";
 import {
   MERCHANT_SECTOR_IDS,
+  UNREADABLE_SOURCE,
   Money,
   asAccountId,
   asIdempotencyKey,
@@ -20,10 +21,12 @@ import { InMemoryPaymentInstruments } from "../testing/in-memory-payment-instrum
 import { InMemoryMerchantSectors } from "../testing/in-memory-merchant-sectors";
 import { ScriptedAiProvider } from "../testing/scripted-ai-provider";
 import { SYSTEM_CASH_ACCOUNT_ID } from "../use-cases/bootstrap-user";
+import { MONEY_CLAIM, SKIPPED_ANSWER } from "../source-event-guards";
 import { ConfirmCandidate } from "../use-cases/confirm-candidate";
 import { IntakeEvidence } from "../use-cases/intake-evidence";
 import { RecordOpeningBalance } from "../use-cases/record-opening-balance";
 import { AnswerQuestion } from "../use-cases/answer-question";
+import { MarkAsMoney } from "../use-cases/mark-as-money";
 import { RetrySourceEvent } from "../use-cases/retry-source-event";
 import { ReverseAndReplace } from "../use-cases/reverse-and-replace";
 import { SplitTransfer } from "../use-cases/split-transfer";
@@ -485,8 +488,9 @@ describe("AI fallback", () => {
   });
 
   it("AI output never auto-posts at the default threshold", async () => {
-    ai.scriptValue({ kind: "transaction", confidenceBp: 10000, candidate: purchase });
-    const { event } = await run("spent 500 on rickshaw");
+    // A wallet named, so the typed-cash rule (CR-011) doesn't apply.
+    ai.scriptValue({ kind: "transaction", confidenceBp: 10000, candidate: { ...purchase, provider: "nagad" } });
+    const { event } = await run("spent 500 on rickshaw by nagad");
     expect(event).toMatchObject({ status: "pending", pendingReason: "awaitingClarification" });
     expect(decisions()).toEqual([
       expect.objectContaining({
@@ -512,13 +516,16 @@ describe("AI fallback", () => {
     expect(event).toMatchObject({ status: "deadLetter", deadLetterReason: "stageFailed" });
   });
 
-  it("AI saying no money moved asks the user rather than rejecting on its own", async () => {
+  it("AI saying no money moved stops waiting: it parks as notMoney at interpret, never rejected", async () => {
     ai.scriptValue({ kind: "notFinancial", reason: "greeting" });
     expect((await run("hello there")).event).toMatchObject({
       status: "pending",
-      pendingReason: "awaitingClarification",
-      extraction: { notFinancialReason: "greeting" },
+      pendingReason: "notMoney",
+      parkedStage: "interpret",
+      candidate: null,
+      extraction: { source: "ai", notFinancialReason: "greeting" },
     });
+    expect(decisions()).toEqual([]);
   });
 
   it("gate 34: at zero quota unknown text parks, and a parsed SMS still posts", async () => {
@@ -1064,16 +1071,11 @@ describe("cash pocket", () => {
     await accounts.ensure(alice, { id: asAccountId("cash-main"), kind: "cash", name: "Cash", currency: "BDT", status: "active", createdAtMs: 1 });
   });
 
-  /** A cash note read by AI and confirmed by the user, so it posts. */
+  /** A cash note typed in chat and read by AI, which posts itself (CR-011). */
   async function cashSpend(minor: number) {
     notes += 1;
     ai.scriptValue({ kind: "transaction", confidenceBp: 9000, candidate: { kind: "purchase", amountMinor: minor, currency: "BDT", occurredAtMs: NOW, provider: "cash" } });
-    const { id } = await run(`paid ${String(minor)} for rickshaw, note ${String(notes)}`);
-    const pending = await w.sourceEvents.get(alice, id);
-    if (pending?.status === "pending") {
-      await confirm.execute({ ownerId: alice, sourceEventId: id, decision: "confirm" });
-    }
-    return { id, event: await settle(alice, id) };
+    return run(`paid ${String(minor)} for rickshaw, note ${String(notes)}`);
   }
 
   it("withdraw 4,000 then spend 300 cash: the pocket falls to 3,700 and Spent is 300", async () => {
@@ -1251,5 +1253,180 @@ describe("cash income added by hand", () => {
   it("refuses to edit a bank SMS", async () => {
     const { id } = await run(CARD_PURCHASE_SMS);
     await expect(editIncome.execute({ ownerId: alice, idempotencyKey: "e-9", sourceEventId: id, amountMinor: 100, from: "rent" })).rejects.toMatchObject({ code: "invalidIntent" });
+  });
+});
+
+describe("typed cash spends (CR-011)", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const typed = (candidate: Record<string, unknown>) => {
+    ai.scriptValue({ kind: "transaction", confidenceBp: 9000, candidate: { kind: "purchase", amountMinor: 50_000, currency: "BDT", occurredAtMs: null, ...candidate } });
+  };
+
+  beforeEach(async () => {
+    await accounts.ensure(alice, { id: asAccountId("cash-main"), kind: "cash", name: "Cash", currency: "BDT", status: "active", createdAtMs: 1 });
+  });
+
+  it("a typed spend naming no account posts to cash at the time it was sent", async () => {
+    typed({ counterparty: "tea stall" });
+    const { event } = await run("spent 500 at tea stall");
+    expect(event).toMatchObject({
+      status: "posted",
+      sourceType: "chat",
+      resolvedAccountId: "cash-main",
+      candidate: { provider: "cash", occurredAtMs: event?.receivedAtMs },
+    });
+    expect(await balance("cash-main")).toBe(-50_000);
+    expect(await balance("nominal:expense:uncategorized:BDT")).toBe(50_000);
+    expect(decisions()).toEqual([expect.objectContaining({ outcome: "autoPost", rule: "typedCashNote" })]);
+  });
+
+  it("a date in the note is kept", async () => {
+    const yesterday = NOW - DAY_MS;
+    typed({ occurredAtMs: yesterday });
+    const { id, event } = await run("spent 500 at tea stall yesterday");
+    expect(event).toMatchObject({ status: "posted", candidate: { occurredAtMs: yesterday } });
+    expect((await ledger.getTransaction(alice, asTransactionId(`txn-${id}`)))?.occurredAtMs).toBe(yesterday);
+  });
+
+  it("withdrawn cash is spent first", async () => {
+    await run(WITHDRAWAL_SMS);
+    typed({ amountMinor: 30_000 });
+    expect((await run("spent 300 on lunch")).event?.status).toBe("posted");
+    expect(await balance(SYSTEM_CASH_ACCOUNT_ID)).toBe(370_000);
+    expect(await balance("cash-main")).toBe(0);
+  });
+
+  it("spending the whole withdrawal is not taken for a duplicate of it", async () => {
+    await run(WITHDRAWAL_SMS);
+    typed({ amountMinor: 400_000 });
+    expect((await run("spent 4000 on groceries")).event).toMatchObject({ status: "posted", matchKind: "none" });
+    expect(await balance(SYSTEM_CASH_ACCOUNT_ID)).toBe(0);
+  });
+
+  it("a typed spend naming a wallet waits", async () => {
+    typed({ provider: "bkash" });
+    expect((await run("paid 500 by bKash")).event).toMatchObject({ status: "pending", pendingReason: "awaitingClarification" });
+    expect(await balance("nominal:expense:uncategorized:BDT")).toBe(0);
+  });
+
+  it("typed income waits", async () => {
+    typed({ kind: "income" });
+    expect((await run("got 500 from dad")).event).toMatchObject({ status: "pending", pendingReason: "awaitingClarification" });
+    expect(await balance("cash-main")).toBe(0);
+  });
+
+  it("a DeepSeek question then a skip waits for a tap", async () => {
+    ai.scriptValue({ kind: "question", text: "Cash or card?", options: [], candidate: { kind: "purchase", amountMinor: 50_000, currency: "BDT", occurredAtMs: null } });
+    const { id } = await run("500 at the shop");
+    await new AnswerQuestion({ sourceEvents: w.sourceEvents, clock: w.clock }).execute({ ownerId: alice, sourceEventId: id, skip: true });
+    const event = await settle(alice, id);
+    expect(event?.clarifications.at(-1)?.answer).toBe(SKIPPED_ANSWER);
+    expect(event).toMatchObject({ status: "pending", pendingReason: "awaitingClarification" });
+    expect(await balance("cash-main")).toBe(0);
+  });
+
+  it("the same amount already spent from a bank within the hour waits as a possible duplicate", async () => {
+    const sms = smsOf("UCB Debit Card#7777").replace("BDT250.25", "BDT500.00").replace("26/03/26 20:30", "01/04/26 11:30");
+    expect((await run(sms)).event?.status).toBe("posted");
+    typed({ counterparty: "shop" });
+    const { event } = await run("spent 500 at shop");
+    expect(event).toMatchObject({ status: "pending", pendingReason: "awaitingClarification", matchKind: "ambiguous" });
+    expect(await balance("cash-main")).toBe(0);
+  });
+
+  it("an unknown bank's SMS pasted in chat, read by DeepSeek with its digits and balance but no bank name, still waits", async () => {
+    const sms = "Dear Customer, A/C XX4321 debited BDT 500.00 at SHOP on 01-Apr-26. Avl Bal BDT 12,000.00";
+    typed({ instrumentMask: "4321", balanceAfterMinor: 1_200_000 });
+    const { event } = await run(sms);
+    expect(event).toMatchObject({ sourceType: "chat", extraction: { source: "ai" }, status: "pending", pendingReason: "awaitingClarification" });
+    expect(await balance("cash-main")).toBe(0);
+    expect(await balance("nominal:expense:uncategorized:BDT")).toBe(0);
+  });
+
+  it("a reading with any bank detail (last digits, a destination, a reference, a balance) waits", async () => {
+    for (const detail of [{ instrumentMask: "4321" }, { destinationMask: "9876" }, { reference: "TRX123" }, { balanceAfterMinor: 1_200_000 }]) {
+      typed(detail);
+      const { event } = await run(`spent 500 ${JSON.stringify(detail)}`);
+      expect(event, JSON.stringify(detail)).toMatchObject({ status: "pending", pendingReason: "awaitingClarification" });
+    }
+    expect(await balance("cash-main")).toBe(0);
+  });
+
+  it("a source name DeepSeek gave that we can't read (\"বিকাশ\") is not cash: it waits and makes no account", async () => {
+    typed({ provider: UNREADABLE_SOURCE });
+    const { event } = await run("বিকাশে 500 দিলাম");
+    expect(event).toMatchObject({ status: "pending", pendingReason: "awaitingClarification", resolvedAccountId: null });
+    expect(await balance("cash-main")).toBe(0);
+    expect(await accounts.getMany(alice, [asAccountId(`src-${UNREADABLE_SOURCE}-main`)])).toEqual([]);
+  });
+});
+
+describe("It was money (CR-011)", () => {
+  const marker = () => new MarkAsMoney({ sourceEvents: w.sourceEvents, clock: w.clock });
+  const notMoney = async (text = "gave the shopkeeper 500") => {
+    ai.scriptValue({ kind: "notFinancial", reason: "chitchat" });
+    const { id, event } = await run(text);
+    expect(event).toMatchObject({ status: "pending", pendingReason: "notMoney" });
+    return id;
+  };
+
+  beforeEach(async () => {
+    await accounts.ensure(alice, { id: asAccountId("cash-main"), kind: "cash", name: "Cash", currency: "BDT", status: "active", createdAtMs: 1 });
+  });
+
+  it("a parser's own not-money reading still ends rejected without asking DeepSeek", async () => {
+    expect((await run("Enjoy 20% cashback on your next purchase.")).event).toMatchObject({ status: "rejected" });
+    expect(ai.calls).toBe(0);
+  });
+
+  it("marking it as money reads it again with the claim, and a cash spend then waits for a tap", async () => {
+    const id = await notMoney();
+    ai.scriptValue({ kind: "transaction", confidenceBp: 9000, candidate: { kind: "purchase", amountMinor: 50_000, currency: "BDT", occurredAtMs: null } });
+    expect(await marker().execute({ ownerId: alice, sourceEventId: id })).toEqual({ status: "pending" });
+    const event = await settle(alice, id);
+    expect(ai.calls).toBe(2);
+    expect(ai.lastInput?.context.clarifications).toEqual([MONEY_CLAIM]);
+    expect(event?.clarifications).toEqual([{ ...MONEY_CLAIM, options: [], askedAtMs: NOW, answeredAtMs: NOW }]);
+    expect(event).toMatchObject({ status: "pending", pendingReason: "awaitingClarification", candidate: { amountMinor: 50_000 } });
+    expect(await balance("cash-main")).toBe(0);
+  });
+
+  it("if DeepSeek still says it is not money, it waits for the user instead of parking again", async () => {
+    const id = await notMoney();
+    ai.scriptValue({ kind: "notFinancial", reason: "chitchat" });
+    await marker().execute({ ownerId: alice, sourceEventId: id });
+    expect(await settle(alice, id)).toMatchObject({
+      status: "pending",
+      pendingReason: "awaitingClarification",
+      candidate: null,
+      extraction: { notFinancialReason: "chitchat" },
+    });
+  });
+
+  it("after 3 answered questions, not money waits for the user: there is no room left for the claim", async () => {
+    ai.scriptValue({ kind: "question", text: "Which?", options: [], candidate: null });
+    const { id } = await run("gave the shopkeeper 500");
+    for (const n of [1, 2]) {
+      ai.scriptValue({ kind: "question", text: "Which?", options: [], candidate: null });
+      await new AnswerQuestion({ sourceEvents: w.sourceEvents, clock: w.clock }).execute({ ownerId: alice, sourceEventId: id, answer: `answer ${String(n)}` });
+      await settle(alice, id);
+    }
+    ai.scriptValue({ kind: "notFinancial", reason: "chitchat" });
+    await new AnswerQuestion({ sourceEvents: w.sourceEvents, clock: w.clock }).execute({ ownerId: alice, sourceEventId: id, answer: "answer 3" });
+    const event = await settle(alice, id);
+    expect(event?.clarifications).toHaveLength(3);
+    expect(event).toMatchObject({ status: "pending", pendingReason: "awaitingClarification" });
+  });
+
+  it("only a message parked as not money can be marked, and only by its owner", async () => {
+    const id = await notMoney();
+    await expect(marker().execute({ ownerId: bob, sourceEventId: id })).rejects.toThrow(code("resourceNotFound"));
+    await expect(marker().execute({ ownerId: alice, sourceEventId: asSourceEventId("nope") })).rejects.toThrow(code("resourceNotFound"));
+    ai.scriptValue({ kind: "notFinancial", reason: "chitchat" });
+    await marker().execute({ ownerId: alice, sourceEventId: id });
+    await settle(alice, id);
+    await expect(marker().execute({ ownerId: alice, sourceEventId: id })).rejects.toThrow(code("invalidTransition"));
+    const { id: posted } = await run(CARD_PURCHASE_SMS);
+    await expect(marker().execute({ ownerId: alice, sourceEventId: posted })).rejects.toThrow(code("invalidTransition"));
   });
 });

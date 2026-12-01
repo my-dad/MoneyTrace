@@ -1,8 +1,9 @@
 import { isManualEntry } from "../../source-event-guards";
-import { DEFAULT_MATCH_CONFIG, isWalletProvider, matchCandidate, providerSlug, type MatchResult } from "@moneytrace/domain";
+import { DEFAULT_MATCH_CONFIG, UNREADABLE_SOURCE, isWalletProvider, matchCandidate, providerSlug, type MatchResult } from "@moneytrace/domain";
 import { isIncoming } from "../candidate-to-intent";
 import type { SourceEventRecord } from "../../ports/source-event-repository";
 import { CASH_ACCOUNT_ID, ensureSource } from "../sources";
+import { isTypedCashSpend, spentElsewhere, withCashDefaults } from "../typed-cash";
 import type { PipelineDeps, Stage } from "./deps";
 
 const CANDIDATE_LOOKBACK_MS = 24 * 60 * 60 * 1000;
@@ -57,7 +58,8 @@ async function sourceOf(
   ownerId: Parameters<Stage>[1],
   candidate: NonNullable<SourceEventRecord["candidate"]>,
 ): Promise<string | null> {
-  if (candidate.provider === undefined) return null;
+  // An account named in letters we can't read: the user says which one.
+  if (candidate.provider === undefined || candidate.provider === UNREADABLE_SOURCE) return null;
   if (candidate.provider === "cash") return CASH_ACCOUNT_ID;
   const query = {
     provider: candidate.provider,
@@ -88,23 +90,29 @@ async function destinationOf(
 }
 
 export const matchStage: Stage = async (deps, ownerId, event) => {
-  const { candidate } = event;
-  if (candidate === null) return { nextStatus: "matched", outputs: [] };
+  if (event.candidate === null) return { nextStatus: "matched", outputs: [] };
   // Two equal incomes entered by hand are two incomes: never matched as duplicates.
   if (isManualEntry(event)) return { nextStatus: "matched", outputs: [], eventPatch: { matchKind: "none", matchedTransactionId: null } };
+  // A typed cash spend (CR-011) is cash, at the time it was sent unless the note says when.
+  const typed = isTypedCashSpend(event);
+  const candidate = typed ? withCashDefaults(event.candidate, event.receivedAtMs) : event.candidate;
 
   const resolvedAccountId = event.resolvedAccountId ?? (await sourceOf(deps, ownerId, candidate));
   const resolvedDestinationAccountId =
     event.resolvedDestinationAccountId ?? (await destinationOf(deps, ownerId, candidate));
 
-  const result: MatchResult =
+  let result: MatchResult =
     resolvedAccountId === null
       ? { kind: "none" }
       : await findMatch(deps, ownerId, candidate, resolvedAccountId, event.receivedAtMs);
+  if (typed && result.kind === "none" && resolvedAccountId !== null) {
+    result = await spentElsewhere(deps, ownerId, candidate, resolvedAccountId, event.receivedAtMs);
+  }
   return {
     nextStatus: "matched",
     outputs: [],
     eventPatch: {
+      ...(typed ? { candidate } : {}),
       resolvedAccountId,
       resolvedDestinationAccountId,
       matchKind: result.kind,

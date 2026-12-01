@@ -47,3 +47,10 @@ export const answerQuestion = command(COMMANDS.answerQuestion, (ctx, data) =>
       ...(data.skip === true ? { skip: true as const } : {}),
     }),
   );
+
+export const markAsMoney = command(COMMANDS.markAsMoney, (ctx, data) =>
+    ctx.deps.markAsMoney.execute({
+      ownerId: ctx.ownerId,
+      sourceEventId: asSourceEventId(data.sourceEventId),
+    }),
+  );

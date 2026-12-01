@@ -89,6 +89,10 @@ export const splitTransferResponse = strictObject({
   status: postingStatus,
 });
 
+/** "Undo" on a typed cash spend: its postings are reversed and the message marked undone (CR-011). */
+export const undoTypedSpendRequest = strictObject({ sourceEventId: documentId });
+export const undoTypedSpendResponse = strictObject({ status: z.enum(["undone", "alreadyUndone"]) });
+
 /** The user's sector for a merchant; earlier spending from it is re-sorted, a batch per call. */
 export const tagMerchantRequest = strictObject({
   merchantKey: z.string().regex(/^[a-z0-9]{1,64}$/),

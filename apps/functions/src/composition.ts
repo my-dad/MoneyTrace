@@ -13,6 +13,7 @@ import {
   ResumeQuotaBlockedEvents,
   WakeSnoozedFollowUps,
   AnswerQuestion,
+  MarkAsMoney,
   CorrectTransaction,
   ReverseAndReplace,
   PostTransaction,
@@ -32,6 +33,7 @@ import {
   RecordCashCount,
   RecordCashAdjustment,
   SplitTransfer,
+  UndoTypedSpend,
   type IdGenerator,
   type Logger,
   type PipelineLease,
@@ -87,6 +89,7 @@ export type Deps = {
   confirmCandidate: ConfirmCandidate;
   retrySourceEvent: RetrySourceEvent;
   answerQuestion: AnswerQuestion;
+  markAsMoney: MarkAsMoney;
   cancelSourceEvent: CancelSourceEvent;
   resolveFollowUp: ResolveFollowUp;
   snoozeFollowUp: SnoozeFollowUp;
@@ -95,6 +98,7 @@ export type Deps = {
   recordCashCount: RecordCashCount;
   recordCashAdjustment: RecordCashAdjustment;
   splitTransfer: SplitTransfer;
+  undoTypedSpend: UndoTypedSpend;
   tagMerchant: TagMerchant;
   recordCashIncome: RecordCashIncome;
   editManualIncome: EditManualIncome;
@@ -258,6 +262,7 @@ export function composeDeps(
     recordCashCount: new RecordCashCount({ accounts, reader, reconciliations, followUps, clock }),
     recordCashAdjustment: new RecordCashAdjustment({ reconciliations, followUps, accounts, reader, post, clock }),
     splitTransfer: new SplitTransfer({ sourceEvents, reader, writer, accounts, hasher, clock, merchantSectors }),
+    undoTypedSpend: new UndoTypedSpend({ sourceEvents, reader, writer, accounts, hasher, clock }),
     tagMerchant: new TagMerchant({ merchantSectors, reader, writer, accounts, hasher, clock }),
     recordCashIncome: new RecordCashIncome({ sourceEvents, hasher, ids, clock }),
     editManualIncome: new EditManualIncome({ sourceEvents, reader, writer, accounts, hasher, clock }),
@@ -285,6 +290,7 @@ export function composeDeps(
     intakeEvidence: new IntakeEvidence({ sourceEvents, hasher, ids, clock, logger }),
     confirmCandidate: new ConfirmCandidate({ sourceEvents, accounts, clock }),
     answerQuestion: new AnswerQuestion({ sourceEvents, clock }),
+    markAsMoney: new MarkAsMoney({ sourceEvents, clock }),
     retrySourceEvent: new RetrySourceEvent({
       sourceEvents,
       retryProvider: new RetryProviderCall({ sourceEvents, providerCalls, clock }),

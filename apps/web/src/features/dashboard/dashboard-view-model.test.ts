@@ -130,6 +130,14 @@ describe("buildDashboard", () => {
     ]);
   });
 
+  it("an undone spend counts nothing: its reversal shares its date and cancels it (CR-011)", () => {
+    const spend = { ...entry("nominal:expense:uncategorized:BDT", "debit", 50_000), transactionId: "txn-e" };
+    const reversal = { ...entry("nominal:expense:uncategorized:BDT", "credit", 50_000), id: "rev:1", transactionId: "txn-e:rev" };
+    const v = view(0, { expenses: [spend, reversal] });
+    expect(v.spentMinor).toBe(0);
+    expect(v.categories).toEqual([]);
+  });
+
   it("reads the category from the ledger's expense account names, not only the demo's", () => {
     const v = view(0, {
       expenses: [

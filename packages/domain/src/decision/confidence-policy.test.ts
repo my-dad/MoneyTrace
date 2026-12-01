@@ -16,11 +16,32 @@ const clear: DecisionInput = {
   userConfirmed: false,
   kindKnown: true,
   dateKnown: true,
+  typedCashNote: false,
 };
 const ai: DecisionInput = { ...clear, source: "ai", confidenceBp: 10000 };
+const typed: DecisionInput = { ...ai, confidenceBp: 0, typedCashNote: true };
 const invalidConfig = expect.objectContaining({ code: "invalidConfig" }) as Error;
 
 describe("decide", () => {
+  it("a typed cash note auto-posts with no AI confidence", () => {
+    expect(decide(typed, disabled)).toEqual({ outcome: "autoPost", rule: "typedCashNote" });
+  });
+  it("a typed cash note waits when typedCashAutoPost is false", () => {
+    expect(decide(typed, { ...disabled, typedCashAutoPost: false })).toEqual({
+      outcome: "needsClarification",
+      rule: "aiBelowThreshold",
+    });
+  });
+  it.each([
+    [{ unresolvedDuplicateCandidate: true }, "duplicateCandidateUnresolved"],
+    [{ dateKnown: false }, "dateUnknown"],
+    [{ accountMappingUnambiguous: false }, "accountMappingAmbiguous"],
+  ])("a typed cash note does not override %o", (override, rule) => {
+    expect(decide({ ...typed, ...override }, disabled)).toEqual({
+      outcome: "needsClarification",
+      rule,
+    });
+  });
   it("a user confirmation auto-posts an AI candidate below the threshold", () => {
     expect(decide({ ...ai, confidenceBp: 100, userConfirmed: true }, config)).toEqual({
       outcome: "autoPost",

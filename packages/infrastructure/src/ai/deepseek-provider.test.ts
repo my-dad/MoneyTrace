@@ -1,4 +1,5 @@
 import { describeAiProviderContract, liveSignal } from "@moneytrace/application/testing";
+import { UNREADABLE_SOURCE } from "@moneytrace/domain";
 import { describe, expect, it } from "vitest";
 import { DeepSeekProvider } from "./deepseek-provider";
 import { FakeAIProvider } from "./fake-ai-provider";
@@ -204,6 +205,12 @@ describe("DeepSeekProvider: sources and questions (CR-008)", () => {
     expect(value.candidate).not.toHaveProperty("sourceMask");
   });
 
+  it("a source name with nothing we can read still names an account, never cash", async () => {
+    const content = JSON.stringify({ kind: "transaction", confidenceBp: 9000, candidate: { kind: "purchase", amountMinor: 50_000, currency: "BDT", occurredAtIso: null, sourceName: "বিকাশ" } });
+    const outcome = await interpret(provider(fakeFetch(() => reply(content)).fetchImpl));
+    expect(outcome).toMatchObject({ kind: "success", value: { kind: "transaction", candidate: { provider: UNREADABLE_SOURCE } } });
+  });
+
   it("passes a question through with its quick answers and partial reading", async () => {
     const content = JSON.stringify({ kind: "question", text: "Paid from your Nagad, or received?", options: ["Paid from it", "Received"], candidate: { kind: "purchase", amountMinor: 200_000, currency: "BDT", occurredAtIso: null, sourceName: "Nagad" } });
     const outcome = await interpret(provider(fakeFetch(() => reply(content)).fetchImpl));
@@ -224,10 +231,26 @@ describe("DeepSeekProvider: sources and questions (CR-008)", () => {
 
 describe("FakeAIProvider", () => {
   it("answers unknown text as unusable", async () => {
-    expect(await new FakeAIProvider().interpretEvidence({ text: "hello", context })).toEqual({
+    expect(await new FakeAIProvider().interpretEvidence({ text: "what is this", context })).toEqual({
       kind: "success",
       value: { kind: "unusable" },
     });
+  });
+
+  it("answers a greeting as not financial", async () => {
+    expect(await new FakeAIProvider().interpretEvidence({ text: "hello", context })).toEqual({
+      kind: "success",
+      value: { kind: "notFinancial", reason: "greeting" },
+    });
+  });
+
+  it("reads a note naming a wallet as paid from that wallet, and any other note as cash", async () => {
+    const providerOf = async (text: string) => {
+      const r = await new FakeAIProvider().interpretEvidence({ text, context });
+      return r.kind === "success" && r.value.kind === "transaction" ? r.value.candidate.provider : null;
+    };
+    expect(await providerOf("paid 500 by bKash")).toBe("bkash");
+    expect(await providerOf("paid 500 for rickshaw")).toBe("cash");
   });
 });
 

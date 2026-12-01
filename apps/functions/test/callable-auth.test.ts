@@ -58,6 +58,7 @@ describe("authenticated callables", { timeout: 60_000 }, () => {
       ["recordReconciliation", { idempotencyKey: "k", countedMinor: 0, currency: "BDT" }],
       ["recordAdjustment", { reconciliationId: "recon-k", cause: "x" }],
       ["splitTransfer", { sourceEventId: "se1" }],
+      ["undoTypedSpend", { sourceEventId: "se1" }],
     ] as const) {
       const r = await call(name, null, data);
       expect(r.error?.status, name).toBe("UNAUTHENTICATED");
@@ -115,7 +116,7 @@ describe("authenticated callables", { timeout: 60_000 }, () => {
     const { sourceEventId } = unwrap(
       await call("submitEvidence", owner, { idempotencyKey: "k", text: "spent 500 on tea" }),
     );
-    for (const name of ["confirmCandidate", "retrySourceEvent", "cancelSourceEvent"]) {
+    for (const name of ["confirmCandidate", "retrySourceEvent", "cancelSourceEvent", "markAsMoney", "undoTypedSpend"]) {
       const data =
         name === "confirmCandidate" ? { sourceEventId, decision: "reject" } : { sourceEventId };
       expect((await call(name, other, data)).error?.status, name).toBe("NOT_FOUND");

@@ -56,6 +56,7 @@ export function newSourceEvent(input: SourceEventInput): SourceEventRecord {
     resolvedDestinationAccountId: null,
     userConfirmed: preset !== undefined,
     clarifications: [],
+    undoneAtMs: null,
   };
 }
 
@@ -149,6 +150,7 @@ function withoutClaimAndReasons(e: SourceEventRecord): SourceEventRecord {
     resolvedDestinationAccountId: e.resolvedDestinationAccountId,
     userConfirmed: e.userConfirmed,
     clarifications: e.clarifications,
+    undoneAtMs: e.undoneAtMs,
   };
 }
 
@@ -342,6 +344,27 @@ export function decideAnswer(event: SourceEventRecord | null, answer: string, no
   };
 }
 
+/** The user's "It was money": stored as an answered clarification so DeepSeek reads it with that context (CR-011). */
+export const MONEY_CLAIM = { question: "Did this move money?", answer: "Yes, it was money" } as const;
+
+export const hasMoneyClaim = (event: Pick<SourceEventRecord, "clarifications">): boolean =>
+  event.clarifications.some((c) => c.question === MONEY_CLAIM.question && c.answer === MONEY_CLAIM.answer);
+
+/** Only an event DeepSeek parked as not money, not yet claimed, can be marked; it then reopens at interpret. */
+export function decideMarkAsMoney(event: SourceEventRecord | null, nowMs: number): SourceEventRecord | null {
+  if (event === null || event.status !== "pending" || event.pendingReason !== "notMoney" || event.claim !== null) return null;
+  if (hasMoneyClaim(event) || event.clarifications.length >= MAX_AI_QUESTIONS) return null;
+  return {
+    ...event,
+    clarifications: [
+      ...event.clarifications,
+      { question: MONEY_CLAIM.question, options: [], answer: MONEY_CLAIM.answer, askedAtMs: nowMs, answeredAtMs: nowMs },
+    ],
+    parkedStage: "interpret",
+    version: event.version + 1,
+  };
+}
+
 /**
  * "Not a transfer": the event stops being the other half of `transferId` (now reversed) and keeps
  * pointing at it so a replay can find its partner. A repeat on an already split event is a no-op.
@@ -354,4 +377,33 @@ export function decideTransferSplit(
   if (event.matchKind === "none") return event;
   if (event.matchKind !== "transferCounterpart") return null;
   return { ...event, matchKind: "none", resolvedDestinationAccountId: null, version: event.version + 1 };
+}
+
+/** Only a plain spend is undone: its spend and pocket draw are all it posted (CR-011). */
+const UNDOABLE_KINDS: ReadonlySet<string> = new Set(["purchase", "unclassifiedDebit"]);
+
+/**
+ * Whether "Undo" applies: a plain spend with no fee that the user typed in chat and DeepSeek read,
+ * now posted, whether it posted by itself or after the user's tap (CR-011). Bank SMS, cash income
+ * added by hand, a withdrawal or other move, a note with a fee and a half of a paired transfer are
+ * refused.
+ */
+export function isUndoableTypedSpend(event: SourceEventRecord): boolean {
+  const { candidate } = event;
+  return (
+    event.status === "posted" &&
+    event.sourceType === "chat" &&
+    !isManualEntry(event) &&
+    event.extraction?.source === "ai" &&
+    event.matchKind !== "transferCounterpart" &&
+    candidate !== null &&
+    UNDOABLE_KINDS.has(candidate.kind) &&
+    candidate.feeMinor === undefined
+  );
+}
+
+/** Marks a typed spend undone once; its postings are reversed first by the caller. It stays `posted`. */
+export function decideUndo(event: SourceEventRecord | null, nowMs: number): SourceEventRecord | null {
+  if (event === null || event.claim !== null || event.undoneAtMs !== null || !isUndoableTypedSpend(event)) return null;
+  return { ...event, undoneAtMs: nowMs, version: event.version + 1 };
 }

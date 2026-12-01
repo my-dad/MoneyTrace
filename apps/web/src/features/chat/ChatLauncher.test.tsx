@@ -115,6 +115,13 @@ describe("ChatLauncher", () => {
     expect(screen.getByRole("button", { name: `Open chat, ${String(2 + waitingEvents)} waiting for your answer` })).toBeTruthy();
   });
 
+  it("a message that moved no money is not waiting for an answer (CR-011)", () => {
+    const base = FIXTURE_SOURCE_EVENTS[0];
+    if (base === undefined) throw new Error("fixture has no events");
+    const notMoney = { ...base, id: "se-not-money", status: "pending" as const, pendingReason: "notMoney" as const, candidate: null };
+    expect(waitingCount([], [notMoney], FIXTURE_NOW_MS)).toBe(0);
+  });
+
   it("sending in the demo shows the demo status inside the panel", async () => {
     open();
     fireEvent.click(screen.getByRole("button", { name: /Open chat/ }));

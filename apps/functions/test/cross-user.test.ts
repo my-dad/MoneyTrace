@@ -103,8 +103,10 @@ const MUST_REFUSE: Case[] = [
   { name: "retrySourceEvent", data: (a) => ({ sourceEventId: a.eventId }) },
   { name: "cancelSourceEvent", data: (a) => ({ sourceEventId: a.eventId }) },
   { name: "answerQuestion", data: (a) => ({ sourceEventId: a.eventId, answer: "paid from it" }) },
+  { name: "markAsMoney", data: (a) => ({ sourceEventId: a.eventId }) },
   { name: "recordAdjustment", data: (a) => ({ reconciliationId: a.reconciliationId, cause: "not mine" }) },
   { name: "splitTransfer", data: (a) => ({ sourceEventId: a.eventId }) },
+  { name: "undoTypedSpend", data: (a) => ({ sourceEventId: a.eventId }) },
   { name: "editManualIncome", data: (a) => ({ idempotencyKey: key(), sourceEventId: a.eventId, amountMinor: 100, from: "rent" }) },
 ];
 
@@ -138,7 +140,7 @@ describe("cross-user isolation (gate 35)", { timeout: 180_000 }, () => {
     const bobWithdrawal = String(unwrap(await call("submitEvidence", b.user, { idempotencyKey: key(), text: WITHDRAWAL_SMS }))["sourceEventId"]);
     await waitForStatus(b.user.uid, bobWithdrawal, "posted");
     const bobFollowUps = await db.collection(`users/${b.user.uid}/followUps`).get();
-    const pendingEventId = String(unwrap(await call("submitEvidence", b.user, { idempotencyKey: key(), text: "paid 500 for rickshaw" }))["sourceEventId"]);
+    const pendingEventId = String(unwrap(await call("submitEvidence", b.user, { idempotencyKey: key(), text: "paid 500 by bkash" }))["sourceEventId"]);
     await waitForStatus(b.user.uid, pendingEventId, "pending");
     bob = { ...b, pendingEventId, followUpId: bobFollowUps.docs[0]?.id ?? "" };
     expect(alice.followUpId).not.toBe("");

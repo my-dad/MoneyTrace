@@ -7,7 +7,7 @@ import type {
   TipsInput,
 } from "@moneytrace/application";
 import { aiInterpretationSchema, tipsReplySchema, type TipsReply } from "@moneytrace/contracts";
-import { providerSlug, type CandidateTransaction } from "@moneytrace/domain";
+import { UNREADABLE_SOURCE, providerSlug, type CandidateTransaction } from "@moneytrace/domain";
 import { z } from "zod";
 import { INTERPRET_PROMPT_VERSION, buildInterpretMessages } from "./prompts/interpret-v2";
 import { TIPS_PROMPT_VERSION, buildTipsMessages } from "./prompts/tips-v1";
@@ -57,7 +57,8 @@ type AiCandidate = Extract<z.infer<typeof aiInterpretationSchema>, { kind: "tran
 /** The model's reading as a candidate: its source name becomes the parsers' provider id (CR-008). */
 function toCandidate(raw: AiCandidate): CandidateTransaction {
   const { occurredAtIso, sourceName, sourceMask, ...rest } = raw;
-  const provider = sourceName === undefined ? null : providerSlug(sourceName);
+  // A name we can't make an id from still names an account: never read as no account, so cash.
+  const provider = sourceName === undefined ? null : (providerSlug(sourceName) ?? UNREADABLE_SOURCE);
   const mask = rest.instrumentMask ?? sourceMask;
   return {
     ...rest,

@@ -13,6 +13,8 @@ import type { SourceEventRecord, StageOutput } from "../../ports/source-event-re
 import { stageOutputId } from "../../source-event-guards";
 import { SYSTEM_CASH_ACCOUNT_ID } from "../../use-cases/bootstrap-user";
 import { candidateToIntent, type ResolvedAccounts } from "../candidate-to-intent";
+import { CASH_ACCOUNT_ID } from "../sources";
+import { isTypedCashSpend } from "../typed-cash";
 import { accountRef, type PipelineDeps, type Stage } from "./deps";
 import { findMatch, linkedId } from "./match";
 
@@ -74,6 +76,8 @@ async function decisionInput(
     // CR-008: credit or debit is enough to know what it means.
     kindKnown: true,
     dateKnown: candidate === null || candidate.occurredAtMs !== null,
+    // CR-011: only a clean reading in cash with no possible match elsewhere posts itself.
+    typedCashNote: isTypedCashSpend(event) && event.resolvedAccountId === CASH_ACCOUNT_ID && event.matchKind === "none",
   };
 }
 
@@ -114,12 +118,11 @@ function decisionRecord(
 
 export const decideStage: Stage = async (deps, ownerId, parkedEvent, claim) => {
   let event = parkedEvent;
-  if (event.candidate === null && event.extraction?.notFinancialReason !== undefined) {
-    // A bank's own parser saying "declined" or "promotional" is exact. The AI saying "not about
-    // money" may be wrong about real evidence, so the user decides (PRD: unclear goes to review).
-    return event.extraction.source === "ai"
-      ? { nextStatus: "pending", pendingReason: "awaitingClarification", outputs: [] }
-      : { nextStatus: "rejected", outputs: [] };
+  // A bank's own parser saying "declined" or "promotional" is exact. DeepSeek's "not about money"
+  // is never final: interpret parks it as notMoney for the user (CR-011).
+  const parserSaysNotMoney = event.extraction?.source === "deterministicParser" && event.extraction.notFinancialReason !== undefined;
+  if (event.candidate === null && parserSaysNotMoney) {
+    return { nextStatus: "rejected", outputs: [] };
   }
   if (event.matchKind === "duplicate" && !event.userConfirmed) {
     return { nextStatus: "linkedAsDuplicate", outputs: [] };

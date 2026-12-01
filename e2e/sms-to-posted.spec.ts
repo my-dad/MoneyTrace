@@ -102,3 +102,33 @@ test("tips appear once there are two weeks of spending, with the AI's advice bes
   await expect(tips.getByText("Made today")).toBeVisible();
   await expect(tips.getByRole("button", { name: "New tips" })).toBeVisible();
 });
+
+test("a typed cash spend posts itself and can be undone; a non-money message is not recorded (CR-011)", async ({ page }) => {
+  test.setTimeout(120_000);
+  await signUp(page);
+  await page.getByRole("button", { name: /Open chat/ }).click();
+  const chat = page.getByRole("dialog", { name: "Chat" });
+  const input = chat.getByLabel("Message MoneyTrace");
+
+  await input.fill("spent 500 at tea stall");
+  await input.press("Enter");
+  await expect(chat.getByRole("status").filter({ hasText: /^Recorded · saved/ })).toHaveCount(1, { timeout: 45_000 });
+  await page.keyboard.press("Escape");
+  const recent = page.getByRole("region", { name: "Recent" });
+  await expect(recent.getByRole("listitem")).toHaveCount(1);
+  await expect(recent.getByRole("listitem")).toContainText("৳500");
+
+  await page.getByRole("button", { name: /Open chat/ }).click();
+  await chat.getByRole("button", { name: /^Undo ৳500\b/ }).click();
+  await expect(chat.getByText("Undone · nothing counted")).toBeVisible({ timeout: 45_000 });
+  await page.keyboard.press("Escape");
+  await expect(recent.getByRole("listitem")).toHaveCount(0);
+
+  await page.getByRole("button", { name: /Open chat/ }).click();
+  await input.fill("hello");
+  await input.press("Enter");
+  await expect(chat.getByText("Nothing recorded · this message didn't move any money")).toBeVisible({ timeout: 45_000 });
+  await expect(chat.getByRole("button", { name: "It was money — record it" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(recent.getByRole("listitem")).toHaveCount(0);
+});

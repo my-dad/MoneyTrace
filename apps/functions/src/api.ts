@@ -35,7 +35,7 @@ const HTTP_STATUS: Record<WireCode, number> = {
 
 const MAX_BODY_CHARS = 64_000;
 /** Commands after which a source event may have a stage to run. */
-const DRIVES_PIPELINE: ReadonlySet<CommandName> = new Set(["submitEvidence", "retrySourceEvent", "confirmCandidate", "answerQuestion"]);
+const DRIVES_PIPELINE: ReadonlySet<CommandName> = new Set(["submitEvidence", "retrySourceEvent", "confirmCandidate", "answerQuestion", "markAsMoney"]);
 
 const own = <T extends object>(o: T, key: string): key is Extract<keyof T, string> => Object.prototype.hasOwnProperty.call(o, key);
 

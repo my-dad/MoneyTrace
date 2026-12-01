@@ -369,6 +369,7 @@ export const FIXTURE_SOURCE_EVENTS: SourceEventRow[] = EVENT_SEEDS.map((seed) =>
     resolvedDestinationAccountId: seed.destination ?? null,
     userConfirmed: seed.sourceType === "chat",
     clarifications: [],
+    undoneAtMs: null,
   };
 });
 

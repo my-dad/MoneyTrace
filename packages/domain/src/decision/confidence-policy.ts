@@ -15,10 +15,17 @@ export type DecisionInput = {
   kindKnown: boolean;
   /** False when the evidence has no date, until the user gives one. */
   dateKnown: boolean;
+  /** True for a cash spend the user typed in chat, which the user's own words confirm. */
+  typedCashNote: boolean;
 };
 
 /** Thresholds are basis points. A value above 10000 can never be reached, so it disables AI auto-post. */
-export type ConfidenceConfig = { version: number; aiAutoPostThresholdBp: number };
+export type ConfidenceConfig = {
+  version: number;
+  aiAutoPostThresholdBp: number;
+  /** Absent means true. False makes typed cash notes wait like other AI readings. */
+  typedCashAutoPost?: boolean | undefined;
+};
 
 export type DecisionOutcome = "autoPost" | "needsClarification" | "failed";
 
@@ -73,6 +80,8 @@ export function decide(input: DecisionInput, config: ConfidenceConfig): Decision
     return { outcome: "needsClarification", rule: "duplicateCandidateUnresolved" };
   // A confirmation answers the question; it never overrides the checks above.
   if (input.userConfirmed) return { outcome: "autoPost", rule: "userConfirmed" };
+  if (input.typedCashNote && config.typedCashAutoPost !== false)
+    return { outcome: "autoPost", rule: "typedCashNote" };
   if (input.source === "deterministicParser")
     return { outcome: "autoPost", rule: "deterministicClear" };
   if (input.confidenceBp >= config.aiAutoPostThresholdBp)
