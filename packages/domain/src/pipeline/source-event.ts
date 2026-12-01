@@ -16,7 +16,9 @@ export type PipelineStage = "normalize" | "interpret" | "match" | "decide" | "po
 /** What a provider call belongs to: a pipeline stage, or tips (which have no source event). */
 export type ProviderCallStage = PipelineStage | "tips";
 
-export type PendingReason = "awaitingClarification" | "aiQuotaExhausted" | "providerOutcomeUnknown" | "aiQuestion";
+/** `notMoney`: DeepSeek read it as not about money; nothing waits on the user unless they say it was (CR-011). */
+export type PendingReason =
+  "awaitingClarification" | "aiQuotaExhausted" | "providerOutcomeUnknown" | "aiQuestion" | "notMoney";
 
 export type DeadLetterReason =
   "attemptsExhausted" | "providerResultMissing" | "stageFailed" | "beforeOpeningBalance";

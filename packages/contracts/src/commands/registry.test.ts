@@ -30,6 +30,7 @@ const EXAMPLES: Record<CommandName, unknown> = {
   retrySourceEvent: { sourceEventId: "se1" },
   cancelSourceEvent: { sourceEventId: "se1" },
   answerQuestion: { sourceEventId: "se1", answer: "paid from it" },
+  markAsMoney: { sourceEventId: "se1" },
   correctTransaction: {
     idempotencyKey: "k2",
     transactionId: "t1",
@@ -87,6 +88,7 @@ const RESPONSES: Record<CommandName, Record<string, unknown>> = {
   retrySourceEvent: { status: "received" },
   cancelSourceEvent: { status: "cancelled" },
   answerQuestion: { status: "received" },
+  markAsMoney: { status: "pending" },
   correctTransaction: { reversalTransactionId: "r", status: "recorded" },
   recordCustodyTransfer: { transactionId: "t", status: "recorded" },
   upsertCashAllocation: { allocationId: "a" },
@@ -133,7 +135,7 @@ const names = Object.keys(COMMANDS);
 describe("COMMANDS", () => {
   it("has an example for every command and none extra", () => {
     expect(Object.keys(EXAMPLES).sort()).toEqual([...names].sort());
-    expect(names.length).toBe(30);
+    expect(names.length).toBe(31);
   });
   it.each(names)("%s accepts its valid example", (name) => {
     const c = COMMANDS[name as CommandName];

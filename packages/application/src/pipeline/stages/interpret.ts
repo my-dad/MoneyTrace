@@ -1,7 +1,7 @@
 import { isManualEntry } from "../../source-event-guards";
 import { defaultParsers, evaluateParsers } from "@moneytrace/domain";
 import type { StageCommit } from "../../ports/source-event-repository";
-import { MAX_AI_QUESTIONS, SKIPPED_ANSWER } from "../../source-event-guards";
+import { MAX_AI_QUESTIONS, SKIPPED_ANSWER, hasMoneyClaim } from "../../source-event-guards";
 import type { Stage } from "./deps";
 
 /** No reading to show: wait for the user to type what happened, never fail the message (CR-008). */
@@ -112,12 +112,13 @@ export const interpretStage: Stage = async (deps, ownerId, event) => {
       extraction: { ...base, confidenceBp: value.confidenceBp },
     });
   }
-  return interpreted({
-    candidate: null,
-    extraction: {
-      ...base,
-      confidenceBp: 0,
-      ...(value.kind === "notFinancial" ? { notFinancialReason: value.reason } : {}),
-    },
-  });
+  if (value.kind === "notFinancial") {
+    const eventPatch = { candidate: null, extraction: { ...base, confidenceBp: 0, notFinancialReason: value.reason } };
+    // Not about money: nothing waits on the user, but it stays until they say "It was money" (CR-011).
+    // Once they have, or after answering every question it may ask, the decision is theirs.
+    return hasMoneyClaim(event) || event.clarifications.length >= MAX_AI_QUESTIONS
+      ? awaitUser(eventPatch)
+      : { nextStatus: "pending", pendingReason: "notMoney", outputs: [], eventPatch };
+  }
+  return interpreted({ candidate: null, extraction: { ...base, confidenceBp: 0 } });
 };

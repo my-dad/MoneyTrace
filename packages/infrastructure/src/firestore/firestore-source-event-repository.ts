@@ -7,6 +7,7 @@ import {
   decidePark,
   decideReopen,
   decideAnswer,
+  decideMarkAsMoney,
   decideUserDecision,
   decideTransferSplit,
   holdsClaim,
@@ -303,6 +304,10 @@ export class FirestoreSourceEventRepository implements SourceEventRepository {
 
   recordAnswer(ownerId: OwnerId, id: SourceEventId, answer: string, nowMs: number): Promise<"applied" | "stale"> {
     return this.transition(ownerId, id, "applied", (e) => decideAnswer(e, answer, nowMs));
+  }
+
+  markAsMoney(ownerId: OwnerId, id: SourceEventId, nowMs: number): Promise<"applied" | "stale"> {
+    return this.transition(ownerId, id, "applied", (e) => decideMarkAsMoney(e, nowMs));
   }
 
   applyUserDecision(

@@ -77,6 +77,9 @@ export const answerQuestionRequest = strictObject({
   skip: z.literal(true).optional(),
 }).refine((r) => (r.answer === undefined) !== (r.skip === undefined), { message: "give an answer or skip, not both" });
 export const answerQuestionResponse = strictObject({ status: sourceEventStatus });
+/** "It was money": a message DeepSeek read as not about money is read again (CR-011). */
+export const markAsMoneyRequest = strictObject({ sourceEventId: documentId });
+export const markAsMoneyResponse = strictObject({ status: z.literal("pending") });
 export const cancelSourceEventRequest = strictObject({ sourceEventId: documentId });
 export const cancelSourceEventResponse = strictObject({ status: sourceEventStatus });
 

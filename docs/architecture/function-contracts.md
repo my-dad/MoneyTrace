@@ -163,6 +163,18 @@ Errors: unauthenticated, invalid-argument, not-found, failed-precondition (inval
 
 Use case: AnswerQuestion. It stores the answer with DeepSeek's latest question and re-reads the evidence; a skip shows the reading so far.
 
+### markAsMoney
+
+Phase: 1 (CR-011)
+
+Request: `{ sourceEventId }`
+
+Response: `{ status: "pending" }`
+
+Errors: unauthenticated, invalid-argument, not-found, failed-precondition (invalidTransition when the event isn't pending as `notMoney`, or was already marked)
+
+Use case: MarkAsMoney. It stores "Did this move money?" / "Yes, it was money" as an answered clarification and re-reads the evidence at interpret. Whatever DeepSeek reads then waits for the user's tap; it never posts on its own.
+
 ### cancelSourceEvent
 
 Phase: 1

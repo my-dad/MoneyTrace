@@ -10,7 +10,7 @@ import type {
   StageCommit,
   StageOutput,
 } from "../ports/source-event-repository";
-import { stageOutputId } from "../source-event-guards";
+import { MONEY_CLAIM, stageOutputId } from "../source-event-guards";
 
 export type SourceEventHarness = {
   repo: SourceEventRepository;
@@ -682,6 +682,33 @@ export function describeSourceEventContract(
       await repo.finishParked(alice, id, "cancelled", T0);
       expect(await repo.finishParked(alice, id, "rejected", T0)).toBe("stale");
       expect(await repo.get(alice, id)).toMatchObject({ status: "cancelled" });
+    });
+
+    const parkAtInterpret = async (pendingReason: "notMoney" | "awaitingClarification") => {
+      for (const [stage, next] of [["normalize", "normalized"], ["interpret", "pending"]] as const) {
+        const r = await repo.claim(alice, id, stage, "w", T0);
+        if (r.status !== "claimed") throw new Error(`expected claimed, got ${r.reason}`);
+        await repo.commitStage(alice, r.claim, next === "pending" ? { nextStatus: next, pendingReason, outputs: [] } : commitWith(null));
+      }
+    };
+
+    it("markAsMoney adds the user's claim to a notMoney event and leaves it to reopen at interpret", async () => {
+      await parkAtInterpret("notMoney");
+      expect(await repo.markAsMoney(alice, id, T0 + 5)).toBe("applied");
+      const marked = await repo.get(alice, id);
+      expect(marked).toMatchObject({ status: "pending", parkedStage: "interpret" });
+      expect(marked?.clarifications).toEqual([{ ...MONEY_CLAIM, options: [], askedAtMs: T0 + 5, answeredAtMs: T0 + 5 }]);
+      await repo.reopen(alice, id, marked?.version ?? -1, T0 + 5);
+      expect(await repo.get(alice, id)).toMatchObject({ status: "normalized" });
+      expect(await repo.markAsMoney(alice, id, T0 + 6)).toBe("stale");
+    });
+
+    it("markAsMoney is refused for any other event or owner", async () => {
+      expect(await repo.markAsMoney(alice, id, T0)).toBe("stale");
+      await parkAtInterpret("awaitingClarification");
+      expect(await repo.markAsMoney(alice, id, T0)).toBe("stale");
+      expect(await repo.markAsMoney(bob, id, T0)).toBe("stale");
+      expect((await repo.get(alice, id))?.clarifications).toEqual([]);
     });
 
     it("lists parked events by reason, oldest first, across owners", async () => {

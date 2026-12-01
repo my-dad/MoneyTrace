@@ -20,11 +20,12 @@ import { InMemoryPaymentInstruments } from "../testing/in-memory-payment-instrum
 import { InMemoryMerchantSectors } from "../testing/in-memory-merchant-sectors";
 import { ScriptedAiProvider } from "../testing/scripted-ai-provider";
 import { SYSTEM_CASH_ACCOUNT_ID } from "../use-cases/bootstrap-user";
-import { SKIPPED_ANSWER } from "../source-event-guards";
+import { MONEY_CLAIM, SKIPPED_ANSWER } from "../source-event-guards";
 import { ConfirmCandidate } from "../use-cases/confirm-candidate";
 import { IntakeEvidence } from "../use-cases/intake-evidence";
 import { RecordOpeningBalance } from "../use-cases/record-opening-balance";
 import { AnswerQuestion } from "../use-cases/answer-question";
+import { MarkAsMoney } from "../use-cases/mark-as-money";
 import { RetrySourceEvent } from "../use-cases/retry-source-event";
 import { ReverseAndReplace } from "../use-cases/reverse-and-replace";
 import { SplitTransfer } from "../use-cases/split-transfer";
@@ -514,13 +515,16 @@ describe("AI fallback", () => {
     expect(event).toMatchObject({ status: "deadLetter", deadLetterReason: "stageFailed" });
   });
 
-  it("AI saying no money moved asks the user rather than rejecting on its own", async () => {
+  it("AI saying no money moved stops waiting: it parks as notMoney at interpret, never rejected", async () => {
     ai.scriptValue({ kind: "notFinancial", reason: "greeting" });
     expect((await run("hello there")).event).toMatchObject({
       status: "pending",
-      pendingReason: "awaitingClarification",
-      extraction: { notFinancialReason: "greeting" },
+      pendingReason: "notMoney",
+      parkedStage: "interpret",
+      candidate: null,
+      extraction: { source: "ai", notFinancialReason: "greeting" },
     });
+    expect(decisions()).toEqual([]);
   });
 
   it("gate 34: at zero quota unknown text parks, and a parsed SMS still posts", async () => {
@@ -1343,5 +1347,75 @@ describe("typed cash spends (CR-011)", () => {
     const event = await settle(alice, id);
     expect(event).toMatchObject({ status: "pending", pendingReason: "awaitingClarification" });
     expect(await balance("cash-main")).toBe(0);
+  });
+});
+
+describe("It was money (CR-011)", () => {
+  const marker = () => new MarkAsMoney({ sourceEvents: w.sourceEvents, clock: w.clock });
+  const notMoney = async (text = "gave the shopkeeper 500") => {
+    ai.scriptValue({ kind: "notFinancial", reason: "chitchat" });
+    const { id, event } = await run(text);
+    expect(event).toMatchObject({ status: "pending", pendingReason: "notMoney" });
+    return id;
+  };
+
+  beforeEach(async () => {
+    await accounts.ensure(alice, { id: asAccountId("cash-main"), kind: "cash", name: "Cash", currency: "BDT", status: "active", createdAtMs: 1 });
+  });
+
+  it("a parser's own not-money reading still ends rejected without asking DeepSeek", async () => {
+    expect((await run("Enjoy 20% cashback on your next purchase.")).event).toMatchObject({ status: "rejected" });
+    expect(ai.calls).toBe(0);
+  });
+
+  it("marking it as money reads it again with the claim, and a cash spend then waits for a tap", async () => {
+    const id = await notMoney();
+    ai.scriptValue({ kind: "transaction", confidenceBp: 9000, candidate: { kind: "purchase", amountMinor: 50_000, currency: "BDT", occurredAtMs: null } });
+    expect(await marker().execute({ ownerId: alice, sourceEventId: id })).toEqual({ status: "pending" });
+    const event = await settle(alice, id);
+    expect(ai.calls).toBe(2);
+    expect(ai.lastInput?.context.clarifications).toEqual([MONEY_CLAIM]);
+    expect(event?.clarifications).toEqual([{ ...MONEY_CLAIM, options: [], askedAtMs: NOW, answeredAtMs: NOW }]);
+    expect(event).toMatchObject({ status: "pending", pendingReason: "awaitingClarification", candidate: { amountMinor: 50_000 } });
+    expect(await balance("cash-main")).toBe(0);
+  });
+
+  it("if DeepSeek still says it is not money, it waits for the user instead of parking again", async () => {
+    const id = await notMoney();
+    ai.scriptValue({ kind: "notFinancial", reason: "chitchat" });
+    await marker().execute({ ownerId: alice, sourceEventId: id });
+    expect(await settle(alice, id)).toMatchObject({
+      status: "pending",
+      pendingReason: "awaitingClarification",
+      candidate: null,
+      extraction: { notFinancialReason: "chitchat" },
+    });
+  });
+
+  it("after 3 answered questions, not money waits for the user: there is no room left for the claim", async () => {
+    ai.scriptValue({ kind: "question", text: "Which?", options: [], candidate: null });
+    const { id } = await run("gave the shopkeeper 500");
+    for (const n of [1, 2]) {
+      ai.scriptValue({ kind: "question", text: "Which?", options: [], candidate: null });
+      await new AnswerQuestion({ sourceEvents: w.sourceEvents, clock: w.clock }).execute({ ownerId: alice, sourceEventId: id, answer: `answer ${String(n)}` });
+      await settle(alice, id);
+    }
+    ai.scriptValue({ kind: "notFinancial", reason: "chitchat" });
+    await new AnswerQuestion({ sourceEvents: w.sourceEvents, clock: w.clock }).execute({ ownerId: alice, sourceEventId: id, answer: "answer 3" });
+    const event = await settle(alice, id);
+    expect(event?.clarifications).toHaveLength(3);
+    expect(event).toMatchObject({ status: "pending", pendingReason: "awaitingClarification" });
+  });
+
+  it("only a message parked as not money can be marked, and only by its owner", async () => {
+    const id = await notMoney();
+    await expect(marker().execute({ ownerId: bob, sourceEventId: id })).rejects.toThrow(code("resourceNotFound"));
+    await expect(marker().execute({ ownerId: alice, sourceEventId: asSourceEventId("nope") })).rejects.toThrow(code("resourceNotFound"));
+    ai.scriptValue({ kind: "notFinancial", reason: "chitchat" });
+    await marker().execute({ ownerId: alice, sourceEventId: id });
+    await settle(alice, id);
+    await expect(marker().execute({ ownerId: alice, sourceEventId: id })).rejects.toThrow(code("invalidTransition"));
+    const { id: posted } = await run(CARD_PURCHASE_SMS);
+    await expect(marker().execute({ ownerId: alice, sourceEventId: posted })).rejects.toThrow(code("invalidTransition"));
   });
 });

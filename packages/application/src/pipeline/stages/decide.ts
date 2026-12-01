@@ -118,12 +118,11 @@ function decisionRecord(
 
 export const decideStage: Stage = async (deps, ownerId, parkedEvent, claim) => {
   let event = parkedEvent;
-  if (event.candidate === null && event.extraction?.notFinancialReason !== undefined) {
-    // A bank's own parser saying "declined" or "promotional" is exact. The AI saying "not about
-    // money" may be wrong about real evidence, so the user decides (PRD: unclear goes to review).
-    return event.extraction.source === "ai"
-      ? { nextStatus: "pending", pendingReason: "awaitingClarification", outputs: [] }
-      : { nextStatus: "rejected", outputs: [] };
+  // A bank's own parser saying "declined" or "promotional" is exact. DeepSeek's "not about money"
+  // is never final: interpret parks it as notMoney for the user (CR-011).
+  const parserSaysNotMoney = event.extraction?.source === "deterministicParser" && event.extraction.notFinancialReason !== undefined;
+  if (event.candidate === null && parserSaysNotMoney) {
+    return { nextStatus: "rejected", outputs: [] };
   }
   if (event.matchKind === "duplicate" && !event.userConfirmed) {
     return { nextStatus: "linkedAsDuplicate", outputs: [] };

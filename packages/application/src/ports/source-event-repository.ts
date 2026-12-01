@@ -187,6 +187,9 @@ export type SourceEventRepository = {
   /** Stores the user's answer to DeepSeek's latest question on an `aiQuestion` event. The caller then reopens it. */
   recordAnswer(ownerId: OwnerId, id: SourceEventId, answer: string, nowMs: number): Promise<"applied" | "stale">;
 
+  /** "It was money" on a `notMoney` event: stores the claim and parks it at interpret. The caller then reopens it. */
+  markAsMoney(ownerId: OwnerId, id: SourceEventId, nowMs: number): Promise<"applied" | "stale">;
+
   /**
    * "Not a transfer": a posted event that was the other half of `transferId` stops being one
    * (`matchKind` "none", no destination) and keeps pointing at the reversed transfer. An event

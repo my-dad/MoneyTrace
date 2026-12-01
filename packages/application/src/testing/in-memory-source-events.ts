@@ -29,6 +29,7 @@ import {
   decidePark,
   decideReopen,
   decideAnswer,
+  decideMarkAsMoney,
   decideUserDecision,
   decideTransferSplit,
   holdsClaim,
@@ -228,6 +229,14 @@ export class InMemorySourceEvents implements SourceEventRepository {
   recordAnswer(ownerId: OwnerId, id: SourceEventId, answer: string, nowMs: number): Promise<"applied" | "stale"> {
     const d = this.data(ownerId);
     const next = decideAnswer(d.events.get(id) ?? null, answer, nowMs);
+    if (next === null) return Promise.resolve("stale");
+    d.events.set(id, next);
+    return Promise.resolve("applied");
+  }
+
+  markAsMoney(ownerId: OwnerId, id: SourceEventId, nowMs: number): Promise<"applied" | "stale"> {
+    const d = this.data(ownerId);
+    const next = decideMarkAsMoney(d.events.get(id) ?? null, nowMs);
     if (next === null) return Promise.resolve("stale");
     d.events.set(id, next);
     return Promise.resolve("applied");

@@ -342,6 +342,27 @@ export function decideAnswer(event: SourceEventRecord | null, answer: string, no
   };
 }
 
+/** The user's "It was money": stored as an answered clarification so DeepSeek reads it with that context (CR-011). */
+export const MONEY_CLAIM = { question: "Did this move money?", answer: "Yes, it was money" } as const;
+
+export const hasMoneyClaim = (event: Pick<SourceEventRecord, "clarifications">): boolean =>
+  event.clarifications.some((c) => c.question === MONEY_CLAIM.question && c.answer === MONEY_CLAIM.answer);
+
+/** Only an event DeepSeek parked as not money, not yet claimed, can be marked; it then reopens at interpret. */
+export function decideMarkAsMoney(event: SourceEventRecord | null, nowMs: number): SourceEventRecord | null {
+  if (event === null || event.status !== "pending" || event.pendingReason !== "notMoney" || event.claim !== null) return null;
+  if (hasMoneyClaim(event) || event.clarifications.length >= MAX_AI_QUESTIONS) return null;
+  return {
+    ...event,
+    clarifications: [
+      ...event.clarifications,
+      { question: MONEY_CLAIM.question, options: [], answer: MONEY_CLAIM.answer, askedAtMs: nowMs, answeredAtMs: nowMs },
+    ],
+    parkedStage: "interpret",
+    version: event.version + 1,
+  };
+}
+
 /**
  * "Not a transfer": the event stops being the other half of `transferId` (now reversed) and keeps
  * pointing at it so a replay can find its partner. A repeat on an already split event is a no-op.

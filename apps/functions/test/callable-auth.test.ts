@@ -115,7 +115,7 @@ describe("authenticated callables", { timeout: 60_000 }, () => {
     const { sourceEventId } = unwrap(
       await call("submitEvidence", owner, { idempotencyKey: "k", text: "spent 500 on tea" }),
     );
-    for (const name of ["confirmCandidate", "retrySourceEvent", "cancelSourceEvent"]) {
+    for (const name of ["confirmCandidate", "retrySourceEvent", "cancelSourceEvent", "markAsMoney"]) {
       const data =
         name === "confirmCandidate" ? { sourceEventId, decision: "reject" } : { sourceEventId };
       expect((await call(name, other, data)).error?.status, name).toBe("NOT_FOUND");

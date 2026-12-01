@@ -15,6 +15,8 @@ import {
   cancelSourceEventResponse,
   confirmCandidateRequest,
   confirmCandidateResponse,
+  markAsMoneyRequest,
+  markAsMoneyResponse,
   resolveFollowUpRequest,
   resolveFollowUpResponse,
   retrySourceEventRequest,
@@ -102,6 +104,7 @@ export const COMMANDS = {
     response: cancelSourceEventResponse,
   },
   answerQuestion: { phase: 1, request: answerQuestionRequest, response: answerQuestionResponse },
+  markAsMoney: { phase: 1, request: markAsMoneyRequest, response: markAsMoneyResponse },
   correctTransaction: {
     phase: 1,
     request: correctTransactionRequest,

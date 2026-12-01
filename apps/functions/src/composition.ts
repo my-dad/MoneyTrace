@@ -13,6 +13,7 @@ import {
   ResumeQuotaBlockedEvents,
   WakeSnoozedFollowUps,
   AnswerQuestion,
+  MarkAsMoney,
   CorrectTransaction,
   ReverseAndReplace,
   PostTransaction,
@@ -87,6 +88,7 @@ export type Deps = {
   confirmCandidate: ConfirmCandidate;
   retrySourceEvent: RetrySourceEvent;
   answerQuestion: AnswerQuestion;
+  markAsMoney: MarkAsMoney;
   cancelSourceEvent: CancelSourceEvent;
   resolveFollowUp: ResolveFollowUp;
   snoozeFollowUp: SnoozeFollowUp;
@@ -285,6 +287,7 @@ export function composeDeps(
     intakeEvidence: new IntakeEvidence({ sourceEvents, hasher, ids, clock, logger }),
     confirmCandidate: new ConfirmCandidate({ sourceEvents, accounts, clock }),
     answerQuestion: new AnswerQuestion({ sourceEvents, clock }),
+    markAsMoney: new MarkAsMoney({ sourceEvents, clock }),
     retrySourceEvent: new RetrySourceEvent({
       sourceEvents,
       retryProvider: new RetryProviderCall({ sourceEvents, providerCalls, clock }),

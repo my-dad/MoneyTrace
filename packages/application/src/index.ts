@@ -15,6 +15,7 @@ export * from "./use-cases/record-cash-income";
 export * from "./use-cases/edit-manual-income";
 export * from "./use-cases/profile";
 export * from "./use-cases/answer-question";
+export * from "./use-cases/mark-as-money";
 export * from "./use-cases/record-opening-balance";
 export * from "./ports/source-event-repository";
 export * from "./source-event-guards";

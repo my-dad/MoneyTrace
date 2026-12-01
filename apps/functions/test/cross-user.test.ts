@@ -103,6 +103,7 @@ const MUST_REFUSE: Case[] = [
   { name: "retrySourceEvent", data: (a) => ({ sourceEventId: a.eventId }) },
   { name: "cancelSourceEvent", data: (a) => ({ sourceEventId: a.eventId }) },
   { name: "answerQuestion", data: (a) => ({ sourceEventId: a.eventId, answer: "paid from it" }) },
+  { name: "markAsMoney", data: (a) => ({ sourceEventId: a.eventId }) },
   { name: "recordAdjustment", data: (a) => ({ reconciliationId: a.reconciliationId, cause: "not mine" }) },
   { name: "splitTransfer", data: (a) => ({ sourceEventId: a.eventId }) },
   { name: "editManualIncome", data: (a) => ({ idempotencyKey: key(), sourceEventId: a.eventId, amountMinor: 100, from: "rent" }) },

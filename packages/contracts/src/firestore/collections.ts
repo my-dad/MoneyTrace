@@ -149,7 +149,7 @@ const sourceEvents = z
       "deadLetter",
     ]),
     pendingReason: z
-      .enum(["awaitingClarification", "aiQuotaExhausted", "providerOutcomeUnknown", "aiQuestion"])
+      .enum(["awaitingClarification", "aiQuotaExhausted", "providerOutcomeUnknown", "aiQuestion", "notMoney"])
       .optional(),
     deadLetterReason: z
       .enum(["attemptsExhausted", "providerResultMissing", "stageFailed", "beforeOpeningBalance"])
