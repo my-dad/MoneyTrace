@@ -1,6 +1,6 @@
 # Typed cash spends save themselves; non-money messages leave Recent
 
-Date: 2026-12-01 · Status: awaiting Mabrur's approval · Size: small change · Change request: CR-011 (below)
+Date: 2026-12-01 · Status: approved by Mabrur on 2026-12-01 · Size: small change · Change request: CR-011 (below)
 
 ## Intent
 
