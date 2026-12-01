@@ -408,3 +408,15 @@ Status: Accepted by Mabrur on 2026-11-13. Plan: `docs/superpowers/plans/2026-11-
 | Security impact | Postgres row-level security replaces Firestore rules: clients read only their own rows and write nothing. App Check is dropped (a captcha at sign-in is deferred); on free plans an attack can cause downtime but no bill. The DeepSeek key lives in Supabase function secrets, set by Mabrur. Backups are encrypted with `age` before upload because the repository is public; the private key stays offline with Mabrur. |
 | Cost impact | USD 0 for hosting, database, auth and functions on the free plans (500 MB database, 500k function calls/month). DeepSeek stays prepaid and capped at USD 10/month. No point-in-time recovery on the free plan: nightly backups, so at most one day of data can be lost. A free project pauses after 7 days idle; the nightly backup job keeps it awake. |
 | Acceptance criteria | Every test that passes before the move passes after (Firebase-only tests replaced by Supabase equivalents, not deleted); cross-user isolation proven through `/api` and through RLS; CI green on real Postgres; a restore drill from an encrypted backup matches row counts and balances; real SMS from each of Mabrur's banks post correctly in production; with DeepSeek unavailable, unclear SMS wait in the pending queue. The 0B gate is re-read for Supabase: Blaze, App Check and Firebase backups are replaced by the items above. |
+
+## CR-011: Typed cash spends save themselves; non-money messages leave Recent (2026-12-01)
+
+Status: Accepted by Mabrur on 2026-12-01. Plan: `docs/superpowers/plans/2026-12-01-typed-cash-spend.md`.
+
+| Field | Record |
+|---|---|
+| Proposed change | A cash spend the user types in chat, read by DeepSeek, naming no account or naming cash, posts at once to cash with an Undo, instead of waiting for confirmation. Our code fills cash and the send time when missing. Messages that move no money no longer wait and are left out of Recent, as are not-counted items. |
+| Rationale | Mabrur, 2026-12-01: typed "spent 500 taka at …" should record as a cash expense; non-transactional messages "should not record and also … shouldn't be on the list". |
+| Kept unchanged | Every accounting invariant; ledger writes only through `/api` and deterministic posting code; dedup; pocket-first cash; bank SMS read by AI still wait; integer money. |
+| Security / cost impact | No new data or calls. Risk: an AI misreading of a typed note posts a wrong cash spend; bounded by the narrow rule, the visible "Recorded" reply and Undo (audited reversal). |
+| Acceptance criteria | Tests: "spent 500 at tea stall" posts a 500 cash expense dated at send time; "yesterday" dates it yesterday; withdrawn pocket drawn first; "paid 500 by bKash" waits; typed income waits; a DeepSeek question still asks; a duplicate candidate waits; Undo reverses expense and pocket move with audit; AI notFinancial is not waiting, not in the badge, not in Recent, and "record it" brings it back; rejected/cancelled/duplicate events are not in Recent. |

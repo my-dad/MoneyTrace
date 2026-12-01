@@ -13,6 +13,8 @@ import type { SourceEventRecord, StageOutput } from "../../ports/source-event-re
 import { stageOutputId } from "../../source-event-guards";
 import { SYSTEM_CASH_ACCOUNT_ID } from "../../use-cases/bootstrap-user";
 import { candidateToIntent, type ResolvedAccounts } from "../candidate-to-intent";
+import { CASH_ACCOUNT_ID } from "../sources";
+import { isTypedCashSpend } from "../typed-cash";
 import { accountRef, type PipelineDeps, type Stage } from "./deps";
 import { findMatch, linkedId } from "./match";
 
@@ -74,7 +76,8 @@ async function decisionInput(
     // CR-008: credit or debit is enough to know what it means.
     kindKnown: true,
     dateKnown: candidate === null || candidate.occurredAtMs !== null,
-    typedCashNote: false,
+    // CR-011: only a clean reading in cash with no possible match elsewhere posts itself.
+    typedCashNote: isTypedCashSpend(event) && event.resolvedAccountId === CASH_ACCOUNT_ID && event.matchKind === "none",
   };
 }
 

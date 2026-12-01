@@ -229,6 +229,15 @@ describe("FakeAIProvider", () => {
       value: { kind: "unusable" },
     });
   });
+
+  it("reads a note naming a wallet as paid from that wallet, and any other note as cash", async () => {
+    const providerOf = async (text: string) => {
+      const r = await new FakeAIProvider().interpretEvidence({ text, context });
+      return r.kind === "success" && r.value.kind === "transaction" ? r.value.candidate.provider : null;
+    };
+    expect(await providerOf("paid 500 by bKash")).toBe("bkash");
+    expect(await providerOf("paid 500 for rickshaw")).toBe("cash");
+  });
 });
 
 describe("DeepSeekProvider.writeTips", () => {
