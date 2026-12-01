@@ -190,6 +190,8 @@ const sourceEvents = z
       .max(3)
       .default([]),
     userConfirmed: z.boolean(),
+    /** When the user undid a typed cash spend; its postings are reversed (CR-011). Absent before Undo. */
+    undoneAtMs: epochMs.nullable().default(null),
   })
   .strict();
 

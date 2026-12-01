@@ -1,5 +1,5 @@
 import { bootstrapUser } from "./bootstrap-user";
-import { recordAdjustment, recordReconciliation, splitTransfer } from "./cash-commands";
+import { recordAdjustment, recordReconciliation, splitTransfer, undoTypedSpend } from "./cash-commands";
 import { createAccount } from "./create-account";
 import { createPaymentInstrument } from "./create-payment-instrument";
 import { requestAccountDeletion } from "./delete-account";
@@ -29,6 +29,7 @@ export const COMMAND_HANDLERS = {
   recordReconciliation,
   recordAdjustment,
   splitTransfer,
+  undoTypedSpend,
   tagMerchant,
   recordCashIncome,
   editManualIncome,

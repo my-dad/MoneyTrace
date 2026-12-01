@@ -40,6 +40,8 @@ export type SourceEventRecord = {
   userConfirmed: boolean;
   /** DeepSeek's questions about this evidence and the user's answers, at most 3 (CR-008). */
   clarifications: Clarification[];
+  /** When the user undid this typed cash spend; it stays `posted`, its postings reversed (CR-011). */
+  undoneAtMs: number | null;
 };
 
 export type Clarification = {
@@ -196,6 +198,9 @@ export type SourceEventRepository = {
    * already split from it is `applied` again unchanged; anything else is `stale`.
    */
   markTransferSplit(ownerId: OwnerId, id: SourceEventId, transferId: string, nowMs: number): Promise<"applied" | "stale">;
+
+  /** "Undo" on a posted typed cash spend whose postings the caller has reversed. A repeat is `stale`. */
+  markUndone(ownerId: OwnerId, id: SourceEventId, nowMs: number): Promise<"applied" | "stale">;
 
   listExpiredClaims(nowMs: number, limit: number): Promise<ExpiredClaim[]>;
 

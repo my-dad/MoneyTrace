@@ -295,6 +295,18 @@ Errors: unauthenticated, not-found, failed-precondition (not a paired transfer, 
 
 Use case: SplitTransfer
 
+### undoTypedSpend
+
+Phase: 1 (CR-011)
+
+Request: `{ sourceEventId }`. "Undo" on a spend the user typed in chat that posted itself: reverses the pocket draw it made (`txn-<id>-pocket`, if posted) and then the spend (`txn-<id>`), each with rationale "Undone by the user" and the user as actor. The message stays `posted` with `undoneAtMs` set.
+
+Response: `{ status: undone|alreadyUndone }`
+
+Errors: unauthenticated, invalid-argument, not-found, failed-precondition (invalidTransition when the message isn't a posted typed spend read by DeepSeek, is a bank SMS, cash income added by hand or half of a paired transfer, or the spend was already corrected another way)
+
+Use case: UndoTypedSpend. Each reversal has a key fixed by the message (`undo-pocket-<id>`, `undo-<id>`), so a retry after a crash finishes without reversing twice.
+
 ### tagMerchant
 
 Phase: 1

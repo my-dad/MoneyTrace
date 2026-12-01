@@ -8,6 +8,7 @@ import {
   decideReopen,
   decideAnswer,
   decideMarkAsMoney,
+  decideUndo,
   decideUserDecision,
   decideTransferSplit,
   holdsClaim,
@@ -320,6 +321,10 @@ export class FirestoreSourceEventRepository implements SourceEventRepository {
 
   markTransferSplit(ownerId: OwnerId, id: SourceEventId, transferId: string): Promise<"applied" | "stale"> {
     return this.transition(ownerId, id, "applied", (e) => decideTransferSplit(e, transferId));
+  }
+
+  markUndone(ownerId: OwnerId, id: SourceEventId, nowMs: number): Promise<"applied" | "stale"> {
+    return this.transition(ownerId, id, "applied", (e) => decideUndo(e, nowMs));
   }
 
   private transition<R extends string>(

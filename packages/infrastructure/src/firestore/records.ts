@@ -104,6 +104,7 @@ export function sourceEventToDoc(e: SourceEventRecord): Record<string, unknown> 
     resolvedDestinationAccountId: e.resolvedDestinationAccountId,
     userConfirmed: e.userConfirmed,
     clarifications: e.clarifications,
+    undoneAtMs: e.undoneAtMs,
   });
 }
 
@@ -133,5 +134,6 @@ export function toSourceEventRecord(data: unknown): SourceEventRecord {
     resolvedDestinationAccountId: d.resolvedDestinationAccountId,
     userConfirmed: d.userConfirmed,
     clarifications: d.clarifications.map((c) => ({ ...c, options: [...c.options] })),
+    undoneAtMs: d.undoneAtMs,
   };
 }

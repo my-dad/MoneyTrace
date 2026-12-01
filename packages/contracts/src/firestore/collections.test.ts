@@ -294,6 +294,12 @@ describe("owner collection schemas", () => {
     expect(OWNER_COLLECTIONS.sourceEvents.safeParse({ ...valid.sourceEvents, matchKind: "transferCounterpart" }).success).toBe(true);
   });
 
+  it("a source event stored before Undo reads as not undone (CR-011)", () => {
+    expect(OWNER_COLLECTIONS.sourceEvents.parse(valid.sourceEvents).undoneAtMs).toBeNull();
+    expect(OWNER_COLLECTIONS.sourceEvents.parse({ ...valid.sourceEvents, undoneAtMs: 5 }).undoneAtMs).toBe(5);
+    expect(OWNER_COLLECTIONS.sourceEvents.safeParse({ ...valid.sourceEvents, undoneAtMs: -1 }).success).toBe(false);
+  });
+
   it("provider calls and AI usage may belong to tips; a source event's stage may not", () => {
     expect(OWNER_COLLECTIONS.providerCalls.safeParse({ ...valid.providerCalls, stage: "tips", sourceEventId: "tips-2026-11-27-auto" }).success).toBe(true);
     expect(OWNER_COLLECTIONS.aiUsage.safeParse({ ...valid.aiUsage, stage: "tips" }).success).toBe(true);

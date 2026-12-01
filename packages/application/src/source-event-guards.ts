@@ -56,6 +56,7 @@ export function newSourceEvent(input: SourceEventInput): SourceEventRecord {
     resolvedDestinationAccountId: null,
     userConfirmed: preset !== undefined,
     clarifications: [],
+    undoneAtMs: null,
   };
 }
 
@@ -149,6 +150,7 @@ function withoutClaimAndReasons(e: SourceEventRecord): SourceEventRecord {
     resolvedDestinationAccountId: e.resolvedDestinationAccountId,
     userConfirmed: e.userConfirmed,
     clarifications: e.clarifications,
+    undoneAtMs: e.undoneAtMs,
   };
 }
 
@@ -375,4 +377,24 @@ export function decideTransferSplit(
   if (event.matchKind === "none") return event;
   if (event.matchKind !== "transferCounterpart") return null;
   return { ...event, matchKind: "none", resolvedDestinationAccountId: null, version: event.version + 1 };
+}
+
+/**
+ * Whether "Undo" applies: a spend the user typed in chat, read by DeepSeek and posted by itself
+ * (CR-011). Bank SMS, cash income added by hand and a half of a paired transfer are refused.
+ */
+export function isUndoableTypedSpend(event: SourceEventRecord): boolean {
+  return (
+    event.status === "posted" &&
+    event.sourceType === "chat" &&
+    !isManualEntry(event) &&
+    event.extraction?.source === "ai" &&
+    event.matchKind !== "transferCounterpart"
+  );
+}
+
+/** Marks a typed spend undone once; its postings are reversed first by the caller. It stays `posted`. */
+export function decideUndo(event: SourceEventRecord | null, nowMs: number): SourceEventRecord | null {
+  if (event === null || event.claim !== null || event.undoneAtMs !== null || !isUndoableTypedSpend(event)) return null;
+  return { ...event, undoneAtMs: nowMs, version: event.version + 1 };
 }

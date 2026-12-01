@@ -65,6 +65,7 @@ const event = (extra: Partial<SourceEventRow> = {}): SourceEventRow => ({
   resolvedDestinationAccountId: null,
   userConfirmed: false,
   clarifications: [],
+  undoneAtMs: null,
   ...extra,
 });
 
