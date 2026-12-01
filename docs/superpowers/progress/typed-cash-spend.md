@@ -5,3 +5,4 @@ Branch: `typed-cash-spend`. Plan: `docs/superpowers/plans/2026-12-01-typed-cash-
 - [x] Design approved (2026-12-01)
 - [x] Plan written
 - [x] Task 1: typedCashNote decision rule + typedCashAutoPost config (1730e5f)
+- [x] Task 2: typed cash spends post themselves; CR-011 in the PRD (d0b337b)
