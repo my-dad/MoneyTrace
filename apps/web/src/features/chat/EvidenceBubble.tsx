@@ -2,7 +2,7 @@ import { Button } from "@moneytrace/ui-kit";
 import type { Commands } from "../../shared/commands";
 import type { AccountRow } from "../../shared/read-model-gateway";
 import type { ChatItem, ChatOutcome } from "./chat-view-model";
-import { CHAT_COPY } from "../../shared/copy";
+import { CHAT_COPY, COPY } from "../../shared/copy";
 import styles from "./chat.module.css";
 import { TransactionPreview } from "./TransactionPreview";
 import { QuestionThread } from "./QuestionThread";
@@ -15,6 +15,17 @@ type EvidenceItem = Extract<ChatItem, { kind: "evidence" }>;
 /** Split by "Not a transfer": no longer paired, still pointing at the reversed transfer. */
 const wasSplit = (event: EvidenceItem["event"]): boolean =>
   event.matchKind === "none" && event.matchedTransactionId?.endsWith(":repl") === true;
+
+/** A spend the user typed and the AI read, posted by itself: the user can take it back (CR-011). */
+const canUndo = (event: EvidenceItem["event"]): boolean =>
+  event.status === "posted" &&
+  event.sourceType === "chat" &&
+  event.extraction?.source === "ai" &&
+  event.undoneAtMs === null &&
+  event.matchKind !== "transferCounterpart";
+
+/** The AI read it as no money; the user can say it was, and it is read again (CR-011). */
+const canRecordIt = (event: EvidenceItem["event"]): boolean => event.status === "pending" && event.pendingReason === "notMoney";
 
 const timeFormat = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Dhaka",
@@ -85,10 +96,14 @@ export function EvidenceBubble({
 }: {
   item: EvidenceItem;
   accounts: AccountRow[];
-  commands: Pick<Commands, "confirmCandidate" | "retrySourceEvent" | "cancelSourceEvent" | "answerQuestion" | "splitTransfer">;
+  commands: Pick<
+    Commands,
+    "confirmCandidate" | "retrySourceEvent" | "cancelSourceEvent" | "answerQuestion" | "splitTransfer" | "markAsMoney" | "undoTypedSpend"
+  >;
 }) {
   const { event } = item;
   const { busy, failed, run } = useAction();
+  const change = useAction();
   const unknown = event.status === "pending" && event.pendingReason === "providerOutcomeUnknown";
   const quota = event.status === "pending" && event.pendingReason === "aiQuotaExhausted";
   const awaiting = event.status === "pending" && event.pendingReason === "awaitingClarification";
@@ -123,6 +138,31 @@ export function EvidenceBubble({
         {/* A split message stays mounted, so its done line survives the server's update. */}
         {item.outcome === "recorded" && (event.matchKind === "transferCounterpart" || wasSplit(event)) && (
           <SplitTransferPanel event={event} accounts={accounts} splitTransfer={commands.splitTransfer} />
+        )}
+        {(canUndo(event) || canRecordIt(event)) && (
+          <>
+            <div className={styles.actions}>
+              <Button
+                variant="text"
+                disabled={change.busy}
+                onClick={() => {
+                  void change.run(() =>
+                    canUndo(event)
+                      ? commands.undoTypedSpend({ sourceEventId: event.id })
+                      : commands.markAsMoney({ sourceEventId: event.id }),
+                  );
+                }}
+              >
+                {canUndo(event) ? CHAT_COPY.undo : CHAT_COPY.recordIt}
+              </Button>
+            </div>
+            {/* A refused "record it" means the message already moved on (a repeat tap): nothing to report. */}
+            {change.failed && !(change.refused && canRecordIt(event)) && (
+              <p role="alert" className={styles.error}>
+                {change.unavailable ? COPY.demoUnavailable : CHAT_COPY.retryFailed}
+              </p>
+            )}
+          </>
         )}
         {(unknown || quota) && (
           <>

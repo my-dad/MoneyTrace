@@ -105,6 +105,8 @@ function fakeCommands() {
     splitTransfer: vi.fn<ChatCommands["splitTransfer"]>(() =>
       Promise.resolve({ spentTransactionId: "txn-a:repl:repl", cameInTransactionId: "txn-b", amountMinor: 170_000, status: "recorded" }),
     ),
+    markAsMoney: vi.fn<ChatCommands["markAsMoney"]>(() => Promise.resolve({ status: "pending" })),
+    undoTypedSpend: vi.fn<ChatCommands["undoTypedSpend"]>(() => Promise.resolve({ status: "undone" })),
     recordAdjustment: vi.fn<ChatCommands["recordAdjustment"]>(() =>
       Promise.resolve({ transactionId: "txn-adjust-recon-k", status: "recorded", countedMinor: 230_000, adjustmentMinor: 70_000 }),
     ),
@@ -135,6 +137,8 @@ function setup(
   );
   return { gateway, commands, ...view };
 }
+
+const CHAT_COPY_RETRY_FAILED = "That didn't work. Nothing changed. Please try again.";
 
 const composer = () => screen.getByLabelText<HTMLTextAreaElement>("Message MoneyTrace");
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
@@ -996,6 +1000,136 @@ describe("not a transfer (CR-008 §9)", () => {
   it("has no axe violations with the panel open", async () => {
     const { container } = setup({ events: [pairedCredit()], accounts: PAIR_ACCOUNTS });
     fireEvent.click(button("Not a transfer?"));
+    const results = await axe.run(container, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } });
+    expect(results.violations.map((v) => v.id)).toEqual([]);
+  });
+});
+
+describe("typed spends and messages that moved no money (CR-011)", () => {
+  const typedSpend = (extra: Partial<SourceEventRow> = {}) =>
+    event({
+      id: "event-typed",
+      sourceType: "chat",
+      status: "posted",
+      retainedText: "rickshaw 80",
+      candidate: candidate({ amountMinor: 8_000 }),
+      extraction: { source: "ai", confidenceBp: 9000 },
+      resolvedAccountId: "cash-unassigned",
+      matchKind: "none",
+      ...extra,
+    });
+  const notMoney = (extra: Partial<SourceEventRow> = {}) =>
+    event({
+      id: "event-hello",
+      sourceType: "chat",
+      status: "pending",
+      pendingReason: "notMoney",
+      retainedText: "hello",
+      extraction: { source: "ai", confidenceBp: 0, notFinancialReason: "greeting" },
+      ...extra,
+    });
+  const RECORD_IT = "It was money — record it";
+
+  it("a posted typed spend offers Undo, which asks the server to undo it", async () => {
+    const { commands } = setup({ events: [typedSpend()] });
+    fireEvent.click(button("Undo"));
+    await waitFor(() => {
+      expect(commands.undoTypedSpend).toHaveBeenCalledWith({ sourceEventId: "event-typed" });
+    });
+    expect(commands.undoTypedSpend).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("Undo is sent once on a double tap", () => {
+    const { commands } = setup({ events: [typedSpend()] });
+    const pending = deferred<Awaited<ReturnType<ChatCommands["undoTypedSpend"]>>>();
+    commands.undoTypedSpend.mockReturnValueOnce(pending.promise);
+    fireEvent.click(button("Undo"));
+    fireEvent.click(button("Undo"));
+    expect(commands.undoTypedSpend).toHaveBeenCalledTimes(1);
+  });
+
+  it("an undone spend says nothing is counted and offers no Undo", () => {
+    setup({ events: [typedSpend({ undoneAtMs: RECEIVED_AT + 5 })] });
+    expect(screen.getByText("Undone")).toBeTruthy();
+    expect(screen.getByText(/nothing counted/)).toBeTruthy();
+    expect(screen.queryByText("Recorded")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("no Undo on an SMS, a confirmed entry, a parser reading, a paired transfer or a message not yet posted", () => {
+    setup({
+      events: [
+        typedSpend({ id: "sms", sourceType: "sms" }),
+        typedSpend({ id: "parser", extraction: { source: "deterministicParser", confidenceBp: 10000 } }),
+        typedSpend({ id: "pair", matchKind: "transferCounterpart" }),
+        typedSpend({ id: "waiting", status: "pending", pendingReason: "awaitingClarification" }),
+      ],
+    });
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("a failed Undo says nothing changed", async () => {
+    const { commands } = setup({ events: [typedSpend()] });
+    commands.undoTypedSpend.mockRejectedValueOnce(new Error("offline"));
+    fireEvent.click(button("Undo"));
+    expect((await screen.findByRole("alert")).textContent).toBe(CHAT_COPY_RETRY_FAILED);
+  });
+
+  it("a message read as not money says so and offers to record it", async () => {
+    const { commands } = setup({ events: [notMoney()] });
+    expect(screen.getByText(/this message didn't move any money/)).toBeTruthy();
+    fireEvent.click(button(RECORD_IT));
+    await waitFor(() => {
+      expect(commands.markAsMoney).toHaveBeenCalledWith({ sourceEventId: "event-hello" });
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a repeat tap the server already moved past isn't shown as an error", async () => {
+    const { commands } = setup({ events: [notMoney()] });
+    commands.markAsMoney.mockRejectedValueOnce(Object.assign(new Error("invalidTransition"), { code: "functions/failed-precondition" }));
+    fireEvent.click(button(RECORD_IT));
+    await waitFor(() => {
+      expect(commands.markAsMoney).toHaveBeenCalledTimes(1);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a failed record-it says nothing changed", async () => {
+    const { commands } = setup({ events: [notMoney()] });
+    commands.markAsMoney.mockRejectedValueOnce(new Error("offline"));
+    fireEvent.click(button(RECORD_IT));
+    expect((await screen.findByRole("alert")).textContent).toBe(CHAT_COPY_RETRY_FAILED);
+  });
+
+  it("no record-it on a parser's rejected SMS or a message that is no longer parked", () => {
+    setup({
+      events: [
+        notMoney({ id: "sms", sourceType: "sms", status: "rejected", extraction: { source: "deterministicParser", confidenceBp: 10000, notFinancialReason: "balanceOnly" } }),
+        notMoney({ id: "reread", pendingReason: "awaitingClarification" }),
+      ],
+    });
+    expect(screen.queryByRole("button", { name: RECORD_IT })).toBeNull();
+  });
+
+  it("in the demo both say only that nothing was saved", async () => {
+    const { commands } = setup({ events: [typedSpend(), notMoney()] });
+    commands.undoTypedSpend.mockRejectedValueOnce(new DemoUnavailableError());
+    commands.markAsMoney.mockRejectedValueOnce(new DemoUnavailableError());
+    fireEvent.click(button("Undo"));
+    fireEvent.click(button(RECORD_IT));
+    await waitFor(() => {
+      expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual([COPY.demoUnavailable, COPY.demoUnavailable]);
+    });
+    expect(screen.queryByText(/Undone/)).toBeNull();
+  });
+
+  it("has no axe violations", async () => {
+    const { container } = setup({ events: [typedSpend(), notMoney()] });
     const results = await axe.run(container, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } });
     expect(results.violations.map((v) => v.id)).toEqual([]);
   });

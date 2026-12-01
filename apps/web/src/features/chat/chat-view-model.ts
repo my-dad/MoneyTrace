@@ -6,7 +6,15 @@ export type ChatItem =
   | { kind: "evidence"; id: string; text: string; outcome: ChatOutcome; statusCopy: string; event: SourceEventRow }
   | { kind: "followUp"; id: string; question: string; followUp: FollowUpRow; accounts: AccountRow[] };
 
+/** A typed spend the user undid: its postings are reversed, so nothing counts (CR-011). */
+const undone = (event: SourceEventRow): boolean => event.status === "posted" && event.undoneAtMs !== null;
+/** Parked as "not money" by the AI, waiting only in case the user says it was (CR-011). */
+const notMoney = (event: SourceEventRow): boolean => event.status === "pending" && event.pendingReason === "notMoney";
+/** Still read as no money: a parser's rejection, or the AI's parked reading. After "It was money" the note no longer applies. */
+const stillNotMoney = (event: SourceEventRow): boolean => event.status === "rejected" || notMoney(event);
+
 export function chatOutcome(event: SourceEventRow): ChatOutcome {
+  if (undone(event) || notMoney(event)) return "noChange";
   if (event.status === "posted") return "recorded";
   // Nothing went wrong and nothing new was posted: a repeat, a non-financial SMS, or the user's choice.
   if (event.status === "linkedAsDuplicate" || event.status === "rejected" || event.status === "cancelled") return "noChange";
@@ -16,8 +24,9 @@ export function chatOutcome(event: SourceEventRow): ChatOutcome {
 }
 
 export function chatStatusCopy(event: SourceEventRow): string {
-  if (event.extraction?.notFinancialReason === "otp") return COPY.otpRefused;
-  if (event.extraction?.notFinancialReason !== undefined) return COPY.notFinancial;
+  if (stillNotMoney(event) && event.extraction?.notFinancialReason === "otp") return COPY.otpRefused;
+  if (stillNotMoney(event) && event.extraction?.notFinancialReason !== undefined) return COPY.notFinancial;
+  if (undone(event)) return COPY.undone;
   if (event.status === "posted") return COPY.recorded;
   if (event.status === "linkedAsDuplicate") return COPY.linkedAsDuplicate;
   if (event.status === "rejected") return COPY.rejected;

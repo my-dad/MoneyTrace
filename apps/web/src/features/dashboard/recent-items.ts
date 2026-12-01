@@ -2,7 +2,7 @@ import { CHAT_COPY } from "../../shared/copy";
 import { dhakaDayLabel } from "../../shared/dhaka-date";
 import type { AccountRow, SourceEventRow } from "../../shared/read-model-gateway";
 
-export type RecentStatus = "recorded" | "waiting" | "inProgress" | "failed" | "notCounted";
+export type RecentStatus = "recorded" | "waiting" | "inProgress" | "failed";
 
 export type RecentItem = {
   id: string;
@@ -21,7 +21,6 @@ const LABELS: Record<RecentStatus, string> = {
   waiting: "Waiting for your answer",
   inProgress: "In progress",
   failed: "Couldn't read",
-  notCounted: "Not counted",
 };
 
 /** Read from the server's status only; "Recorded" means the ledger confirmed it. */
@@ -33,13 +32,16 @@ function statusOf(event: SourceEventRow): RecentStatus {
       return event.pendingReason === "awaitingClarification" || event.pendingReason === "aiQuestion" ? "waiting" : "inProgress";
     case "deadLetter":
       return "failed";
-    case "rejected":
-    case "cancelled":
-    case "linkedAsDuplicate":
-      return "notCounted";
     default:
       return "inProgress";
   }
+}
+
+/** Money that moved or may yet move (CR-011): not-money, not-counted and undone messages leave Recent. */
+function listed(event: SourceEventRow): boolean {
+  if (event.status === "rejected" || event.status === "cancelled" || event.status === "linkedAsDuplicate") return false;
+  if (event.status === "pending" && event.pendingReason === "notMoney") return false;
+  return !(event.status === "posted" && event.undoneAtMs !== null);
 }
 
 const preview = (text: string): string => (text.length > 40 ? `${text.slice(0, 40)}…` : text);
@@ -54,7 +56,7 @@ export function toRecentItems(events: SourceEventRow[], accounts: AccountRow[], 
   );
   // The last messages *sent*: an old SMS pasted today is the newest item, shown with its own date.
   return events
-    .filter((e) => !absorbed.has(e.id))
+    .filter((e) => listed(e) && !absorbed.has(e.id))
     .sort((a, b) => b.receivedAtMs - a.receivedAtMs)
     .slice(0, limit)
     .map((event): RecentItem => {

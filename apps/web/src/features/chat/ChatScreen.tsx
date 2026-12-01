@@ -32,6 +32,8 @@ export type ChatCommands = Pick<
   | "recordReconciliation"
   | "recordAdjustment"
   | "splitTransfer"
+  | "markAsMoney"
+  | "undoTypedSpend"
 >;
 
 const EVENT_LIMIT = 50;

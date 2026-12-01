@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { COPY } from "../../shared/copy";
 import { buildChatTimeline, chatOutcome, chatStatusCopy } from "./chat-view-model";
 
 const event = (status: "posted" | "pending" | "deadLetter" | "rejected" | "received" | "linkedAsDuplicate" | "cancelled", extra: Record<string, unknown> = {}) => ({
@@ -34,6 +35,27 @@ describe("chat view model", () => {
     const rejected = event("rejected", { extraction: { source: "deterministicParser", confidenceBp: 10000, notFinancialReason: "balanceOnly" } });
     expect(chatOutcome(rejected)).toBe("noChange");
     expect(chatStatusCopy(rejected)).toBe("Nothing recorded · this message didn't move any money");
+  });
+
+  it("an AI not-money reading waits quietly: nothing recorded, nothing failed (CR-011)", () => {
+    const notMoney = event("pending", { sourceType: "chat", pendingReason: "notMoney", extraction: { source: "ai", confidenceBp: 0, notFinancialReason: "greeting" } });
+    expect(chatOutcome(notMoney)).toBe("noChange");
+    expect(chatStatusCopy(notMoney)).toBe("Nothing recorded · this message didn't move any money");
+  });
+
+  it("after It was money, a re-read waits for the answer instead of saying no money moved (CR-011)", () => {
+    const extraction = { source: "ai", confidenceBp: 0, notFinancialReason: "greeting" };
+    const reread = event("pending", { pendingReason: "awaitingClarification", candidate: null, extraction });
+    expect(chatOutcome(reread)).toBe("waiting");
+    expect(chatStatusCopy(reread)).toBe(COPY.awaitingClarification);
+    expect(chatStatusCopy(event("received", { extraction }))).toBe("Reading your evidence");
+    expect(chatStatusCopy(event("posted", { extraction }))).toBe("Recorded · saved");
+  });
+
+  it("an undone typed spend says nothing is counted, not Recorded (CR-011)", () => {
+    const undone = event("posted", { sourceType: "chat", undoneAtMs: 5 });
+    expect(chatOutcome(undone)).toBe("noChange");
+    expect(chatStatusCopy(undone)).toBe("Undone · nothing counted");
   });
 
   it("the user's own Reject or Cancel isn't reported as a failure", () => {

@@ -24,10 +24,24 @@ describe("toRecentItems", () => {
       ["c", "inProgress", "In progress"],
       ["d", "inProgress", "In progress"],
       ["e", "failed", "Couldn't read"],
-      ["f", "notCounted", "Not counted"],
-      ["g", "notCounted", "Not counted"],
-      ["h", "notCounted", "Not counted"],
     ]);
+  });
+
+  it("lists only money that moved or is waiting: not-money, not-counted and undone messages leave (CR-011)", () => {
+    const events = [
+      withStatus("posted", { status: "posted" }, 10),
+      withStatus("undone", { status: "posted", undoneAtMs: 11 }, 9),
+      withStatus("notMoney", { status: "pending", pendingReason: "notMoney", candidate: null }, 8),
+      withStatus("waiting", { status: "pending", pendingReason: "awaitingClarification" }, 7),
+      withStatus("rejected", { status: "rejected" }, 6),
+      withStatus("cancelled", { status: "cancelled" }, 5),
+      withStatus("duplicate", { status: "linkedAsDuplicate" }, 4),
+      withStatus("reading", { status: "received" }, 3),
+      withStatus("failed", { status: "deadLetter", deadLetterReason: "stageFailed" }, 2),
+    ];
+    expect(toRecentItems(events, FIXTURE_ACCOUNTS, 10).map((i) => i.id)).toEqual(["posted", "waiting", "reading", "failed"]);
+    // The limit counts only what is listed.
+    expect(toRecentItems(events, FIXTURE_ACCOUNTS, 2).map((i) => i.id)).toEqual(["posted", "waiting"]);
   });
 
   it("says Recorded only for posted events", () => {
