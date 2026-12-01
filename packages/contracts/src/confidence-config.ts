@@ -4,6 +4,7 @@ export const confidenceConfigSchema = z
   .object({
     version: z.number().int().positive(),
     aiAutoPostThresholdBp: z.number().int().min(0).max(10001),
+    typedCashAutoPost: z.boolean().optional(),
   })
   .strict();
 

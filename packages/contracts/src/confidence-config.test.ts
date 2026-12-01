@@ -11,4 +11,14 @@ describe("confidence config", () => {
       false,
     );
   });
+  it("typedCashAutoPost is optional and may be false", () => {
+    expect(DEFAULT_CONFIDENCE_CONFIG.typedCashAutoPost).toBeUndefined();
+    expect(
+      confidenceConfigSchema.safeParse({
+        version: 1,
+        aiAutoPostThresholdBp: 10001,
+        typedCashAutoPost: false,
+      }).success,
+    ).toBe(true);
+  });
 });

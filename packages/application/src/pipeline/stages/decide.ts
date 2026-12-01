@@ -74,6 +74,7 @@ async function decisionInput(
     // CR-008: credit or debit is enough to know what it means.
     kindKnown: true,
     dateKnown: candidate === null || candidate.occurredAtMs !== null,
+    typedCashNote: false,
   };
 }
 
