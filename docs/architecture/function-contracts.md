@@ -299,13 +299,13 @@ Use case: SplitTransfer
 
 Phase: 1 (CR-011)
 
-Request: `{ sourceEventId }`. "Undo" on a spend the user typed in chat that posted itself: reverses the pocket draw it made (`txn-<id>-pocket`, if posted) and then the spend (`txn-<id>`), each with rationale "Undone by the user" and the user as actor. The message stays `posted` with `undoneAtMs` set.
+Request: `{ sourceEventId }`. "Undo" on a spend the user typed in chat and DeepSeek read, once posted (by itself or after the user's tap): reverses the pocket draw it made (`txn-<id>-pocket`) and then the spend (`txn-<id>`), each with rationale "Undone by the user" and the user as actor. Either is followed along its correction chain (`:repl`, `:repl:repl` …, e.g. after a merchant re-sort) and its version still posted is reversed; one already removed counts nothing. The message stays `posted` with `undoneAtMs` set.
 
 Response: `{ status: undone|alreadyUndone }`
 
-Errors: unauthenticated, invalid-argument, not-found, failed-precondition (invalidTransition when the message isn't a posted typed spend read by DeepSeek, is a bank SMS, cash income added by hand or half of a paired transfer, or the spend was already corrected another way)
+Errors: unauthenticated, invalid-argument, not-found, failed-precondition (invalidTransition when the message isn't a posted typed spend read by DeepSeek, is a bank SMS, cash income added by hand or half of a paired transfer; or a correction landed mid-undo, and a retry finishes it)
 
-Use case: UndoTypedSpend. Each reversal has a key fixed by the message (`undo-pocket-<id>`, `undo-<id>`), so a retry after a crash finishes without reversing twice.
+Use case: UndoTypedSpend. Each reversal has a key fixed by the message and the version reversed (`undo-pocket-<id>`, `undo-<id>`, plus that version's `:repl` suffix), so a retry after a crash or a racing correction finishes without reversing twice.
 
 ### tagMerchant
 

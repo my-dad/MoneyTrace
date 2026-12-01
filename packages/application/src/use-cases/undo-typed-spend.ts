@@ -29,10 +29,14 @@ export type UndoTypedSpendResult = { status: "undone" | "alreadyUndone" };
 export const UNDO_RATIONALE = "Undone by the user";
 
 /**
- * "Undo" on a typed cash spend that posted itself (CR-011). The pocket draw it made, if any, and
- * then the spend are reversed with the user as actor; the message stays `posted`, marked undone.
- * Each reversal has a key fixed by the message, so a retry after a crash finishes the undo
- * without reversing anything twice.
+ * "Undo" on a spend the user typed in chat and DeepSeek read (CR-011), whether it posted by itself
+ * or after the user's tap. The pocket draw it made, if any, and then the spend are reversed with
+ * the user as actor; the message stays `posted`, marked undone.
+ *
+ * Either may have been corrected since (a merchant re-sort, an edit): each is followed along its
+ * correction chain (`txn-<id>` → `:repl` → `:repl:repl` …) to the version still posted, and that
+ * is reversed. The key is fixed by the message and that version, so a retry, or a retry after a
+ * correction slipped in between, finishes the undo without reversing anything twice.
  */
 export class UndoTypedSpend {
   private readonly deps: Deps;
@@ -47,20 +51,14 @@ export class UndoTypedSpend {
     const event = await sourceEvents.get(ownerId, input.sourceEventId);
     if (event === null) throw new DomainError("resourceNotFound", "no such message");
     if (event.undoneAtMs !== null) return { status: "alreadyUndone" };
-    if (!isUndoableTypedSpend(event)) throw new DomainError("invalidTransition", "only a typed cash spend can be undone");
+    if (!isUndoableTypedSpend(event)) throw new DomainError("invalidTransition", "this message can't be undone");
 
     const spendId = asTransactionId(`txn-${event.id}`);
-    const spend = await reader.getTransaction(ownerId, spendId);
-    // Still posted, or reversed by an earlier attempt of this undo; anything else was corrected another way.
-    if (spend === null || (spend.state !== "posted" && !(await this.undoneBefore(ownerId, spendId)))) {
-      throw new DomainError("invalidTransition", "this spend was already corrected");
+    if ((await reader.getTransaction(ownerId, spendId)) === null) {
+      throw new DomainError("invalidTransition", "this message's spend is missing");
     }
-
-    const pocketId = asTransactionId(`${spendId}-pocket`);
-    if ((await reader.getTransaction(ownerId, pocketId))?.state === "posted") {
-      await this.reverse(ownerId, pocketId, `undo-pocket-${event.id}`);
-    }
-    await this.reverse(ownerId, spendId, `undo-${event.id}`);
+    await this.undoChain(ownerId, asTransactionId(`${spendId}-pocket`), `undo-pocket-${event.id}`);
+    await this.undoChain(ownerId, spendId, `undo-${event.id}`);
 
     if ((await sourceEvents.markUndone(ownerId, event.id, clock.nowMs())) === "applied") return { status: "undone" };
     const fresh = await sourceEvents.get(ownerId, event.id);
@@ -68,9 +66,26 @@ export class UndoTypedSpend {
     throw new DomainError("invalidTransition", "the message has moved on");
   }
 
-  private async undoneBefore(ownerId: OwnerId, spendId: TransactionId): Promise<boolean> {
-    const reversal = await this.deps.reader.getTransaction(ownerId, asTransactionId(`${spendId}:rev`));
-    return reversal?.rationale === UNDO_RATIONALE;
+  /**
+   * Reverses the live version of `rootId`. A version reversed by this undo means it is done; one
+   * corrected another way leads to its replacement; one removed with no replacement counts nothing.
+   */
+  private async undoChain(ownerId: OwnerId, rootId: TransactionId, keyBase: string): Promise<void> {
+    const { reader } = this.deps;
+    let suffix = "";
+    for (;;) {
+      const id = asTransactionId(`${rootId}${suffix}`);
+      const tx = await reader.getTransaction(ownerId, id);
+      if (tx === null) return;
+      if (tx.state === "posted") {
+        await this.reverse(ownerId, id, `${keyBase}${suffix}`);
+        return;
+      }
+      if (tx.state !== "reversed") return;
+      const reversal = await reader.getTransaction(ownerId, asTransactionId(`${id}:rev`));
+      if (reversal?.rationale === UNDO_RATIONALE) return;
+      suffix += ":repl";
+    }
   }
 
   private async reverse(ownerId: OwnerId, transactionId: TransactionId, key: string): Promise<void> {

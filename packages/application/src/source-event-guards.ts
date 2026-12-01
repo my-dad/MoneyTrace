@@ -380,8 +380,9 @@ export function decideTransferSplit(
 }
 
 /**
- * Whether "Undo" applies: a spend the user typed in chat, read by DeepSeek and posted by itself
- * (CR-011). Bank SMS, cash income added by hand and a half of a paired transfer are refused.
+ * Whether "Undo" applies: a spend the user typed in chat and DeepSeek read, now posted, whether
+ * it posted by itself or after the user's tap (CR-011). Bank SMS, cash income added by hand and
+ * a half of a paired transfer are refused.
  */
 export function isUndoableTypedSpend(event: SourceEventRecord): boolean {
   return (

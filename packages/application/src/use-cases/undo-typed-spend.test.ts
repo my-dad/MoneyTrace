@@ -18,6 +18,7 @@ import { PostTransaction } from "./post-transaction";
 import { RecordCashIncome } from "./record-cash-income";
 import { RecordOpeningBalance } from "./record-opening-balance";
 import { ReverseAndReplace } from "./reverse-and-replace";
+import { TagMerchant } from "./tag-merchant";
 import { UndoTypedSpend } from "./undo-typed-spend";
 
 const alice = asOwnerId("alice");
@@ -41,6 +42,7 @@ let ai: ScriptedAiProvider;
 let intake: IntakeEvidence;
 let advance: AdvanceSourceEvent;
 let undo: UndoTypedSpend;
+let tagMerchant: TagMerchant;
 let keys = 0;
 
 const balance = (account: string) => ledger.getBalance(alice, asAccountId(account));
@@ -66,11 +68,18 @@ async function run(text: string) {
 }
 
 /** A cash note typed in chat and read by DeepSeek, which posts itself (CR-011). */
-async function typedSpend(minor: number, provider?: string) {
+async function typedSpend(minor: number, provider?: string, counterparty?: string) {
   ai.scriptValue({
     kind: "transaction",
     confidenceBp: 9000,
-    candidate: { kind: "purchase", amountMinor: minor, currency: "BDT", occurredAtMs: null, ...(provider === undefined ? {} : { provider }) },
+    candidate: {
+      kind: "purchase",
+      amountMinor: minor,
+      currency: "BDT",
+      occurredAtMs: null,
+      ...(provider === undefined ? {} : { provider }),
+      ...(counterparty === undefined ? {} : { counterparty }),
+    },
   });
   return run(`spent ${String(minor)} on tea, note ${String(keys)}`);
 }
@@ -84,6 +93,7 @@ beforeEach(async () => {
   ai = new ScriptedAiProvider();
   const { clock, sourceEvents, logger } = w;
   const hasher = new TestHasher();
+  const merchantSectors = new InMemoryMerchantSectors();
   intake = new IntakeEvidence({ sourceEvents, hasher, ids: w.ids, clock, logger });
   advance = new AdvanceSourceEvent({
     sourceEvents,
@@ -98,8 +108,9 @@ beforeEach(async () => {
     ledger,
     profiles: { get: () => Promise.resolve(null) },
     confidence: DEFAULT_CONFIDENCE_CONFIG,
-    merchantSectors: new InMemoryMerchantSectors(),
+    merchantSectors,
   });
+  tagMerchant = new TagMerchant({ merchantSectors, reader: ledger, writer: ledger, accounts, hasher, clock });
   undo = new UndoTypedSpend({ sourceEvents, reader: ledger, writer: ledger, accounts, hasher, clock });
   for (const [id, kind, name] of [
     [POCKET, "cash", "Cash · place not set"],
@@ -150,7 +161,7 @@ describe("Undo a typed cash spend (CR-011)", () => {
     expect(await balance(EXPENSE)).toBe(0);
   });
 
-  it("an undo interrupted after the pocket reversal finishes on retry without reversing it twice", async () => {
+  it("an undo interrupted before the message is marked undone finishes on retry without reversing anything twice", async () => {
     await run(WITHDRAWAL_SMS);
     const { id } = await typedSpend(50_000);
     const original = w.sourceEvents.markUndone.bind(w.sourceEvents);
@@ -189,7 +200,52 @@ describe("Undo a typed cash spend (CR-011)", () => {
     expect(await balance(EXPENSE)).toBe(0);
   });
 
-  it("a spend already corrected another way is refused, and the pocket draw is left alone", async () => {
+  const sortTeaStall = () => tagMerchant.execute({ ownerId: alice, merchantKey: "teastall", merchantName: "Tea Stall", sector: "food" });
+
+  it("a spend re-sorted by a merchant tag is undone in its sorted version", async () => {
+    await run(WITHDRAWAL_SMS);
+    const { id } = await typedSpend(50_000, undefined, "Tea Stall");
+    expect(await tx(`txn-${id}`)).toMatchObject({ merchantKey: "teastall" });
+    expect(await sortTeaStall()).toMatchObject({ resorted: 1 });
+    expect(await balance("nominal:expense:food:BDT")).toBe(50_000);
+
+    expect(await undoOf(id)).toEqual({ status: "undone" });
+    expect(await tx(`txn-${id}:repl`)).toMatchObject({ state: "reversed" });
+    expect(await tx(`txn-${id}:repl:rev`)).toMatchObject({ rationale: "Undone by the user", actor: "alice" });
+    expect(await balance("nominal:expense:food:BDT")).toBe(0);
+    expect(await balance(EXPENSE)).toBe(0);
+    expect(await balance(POCKET)).toBe(400_000);
+    expect(await balance("cash-main")).toBe(0);
+    expect((await w.sourceEvents.get(alice, id))?.undoneAtMs).not.toBeNull();
+    expect(await undoOf(id)).toEqual({ status: "alreadyUndone" });
+  });
+
+  it("a merchant re-sort landing mid-undo fails that attempt, and the retry finishes cleanly", async () => {
+    await run(WITHDRAWAL_SMS);
+    const { id } = await typedSpend(50_000, undefined, "Tea Stall");
+    const commit = ledger.commitCorrection.bind(ledger);
+    ledger.commitCorrection = async (owner, c) => {
+      if (c.originalTransactionId === `txn-${id}` && c.idempotencyKey.startsWith("undo-")) {
+        // The re-sort commits after the undo read the spend as posted, before its reversal lands.
+        ledger.commitCorrection = commit;
+        await sortTeaStall();
+      }
+      return commit(owner, c);
+    };
+    await expect(undoOf(id)).rejects.toThrow(code("invalidTransition"));
+    expect(await tx(`txn-${id}-pocket`)).toMatchObject({ state: "reversed" });
+    expect((await w.sourceEvents.get(alice, id))?.undoneAtMs).toBeNull();
+
+    expect(await undoOf(id)).toEqual({ status: "undone" });
+    expect(await tx(`txn-${id}-pocket:rev:rev`)).toBeNull();
+    expect(await tx(`txn-${id}:repl`)).toMatchObject({ state: "reversed" });
+    expect(await balance("nominal:expense:food:BDT")).toBe(0);
+    expect(await balance(EXPENSE)).toBe(0);
+    expect(await balance(POCKET)).toBe(400_000);
+    expect(await balance("cash-main")).toBe(0);
+  });
+
+  it("a spend the user already removed counts nothing: undo returns the pocket draw and marks the message", async () => {
     await run(WITHDRAWAL_SMS);
     const { id } = await typedSpend(50_000);
     await new ReverseAndReplace({ writer: ledger, reader: ledger, accounts, hasher: new TestHasher(), clock: w.clock }).execute({
@@ -200,9 +256,10 @@ describe("Undo a typed cash spend (CR-011)", () => {
       actor: "alice",
       rationale: "wrong",
     });
-    await expect(undoOf(id)).rejects.toThrow(code("invalidTransition"));
-    expect(await tx(`txn-${id}-pocket`)).toMatchObject({ state: "posted" });
-    expect((await w.sourceEvents.get(alice, id))?.undoneAtMs).toBeNull();
+    expect(await undoOf(id)).toEqual({ status: "undone" });
+    expect(await balance(EXPENSE)).toBe(0);
+    expect(await balance(POCKET)).toBe(400_000);
+    expect(await balance("cash-main")).toBe(0);
   });
 
   describe("refused", () => {
